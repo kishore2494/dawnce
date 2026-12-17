@@ -99,10 +99,10 @@ textarea { min-height: 84px; resize: vertical; }
 .auth-box { position: relative; z-index: 1; }
 
 /* full-screen celebration (check-in, new badge) */
-.celebrate { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.92); display: grid; place-items: center; animation: fade .2s; cursor: pointer; }
+.celebrate { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: grid; place-items: center; animation: fade .2s; cursor: pointer; }
 .celebrate.out { opacity: 0; transition: opacity .25s; }
 .celebrate canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.celebrate-text { position: absolute; left: 0; right: 0; bottom: calc(10vh + var(--sab)); text-align: center; padding: 0 20px; animation: rise .5s .55s both; }
+.celebrate-text { position: absolute; left: 0; right: 0; top: 68%; text-align: center; padding: 0 20px; animation: rise .5s .55s both; }
 .celebrate-title { font-family: var(--serif); font-size: clamp(44px, 12vw, 84px); line-height: .95; }
 .celebrate-sub { color: var(--muted); margin-top: 10px; font-size: 16px; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
