@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Join Dawnce · Locker Tamizh</title>
+  <meta name="description" content="Book a free trial of Dawnce, the early-morning online dance class by Locker Tamizh.">
+  <link rel="icon" href="../assets/browser-icon.svg">
+  <link rel="stylesheet" href="../styles/base.css?v=202612180326">
+  <style>
+    .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
+    .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
+    .wrap h1 { font-family: var(--serif); font-weight: 400; font-size: 52px; line-height: .95; }
+    .wrap .lead { color: var(--muted); margin: 12px 0 24px; font-size: 17px; }
+    .slots { display: grid; gap: 8px; }
+    .slot { display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; margin: 0; color: var(--text); }
+    .slot input { width: auto; min-height: 0; accent-color: #fff; }
+    .slot:has(input:checked) { border-color: #fff; }
+    .done { text-align: center; padding: 40px 0; }
+    .done h1 { margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="root">
+    <img class="logo" src="../assets/lt-website-header-white.svg" alt="Locker Tamizh">
+    <h1>Start your mornings dancing</h1>
+    <p class="lead">Dawnce is a live online dance class at sunrise. Leave your details and the coach will call you to set up a free trial class.</p>
+    <form id="f" class="card stack" novalidate>
+      <div class="grid2"><div><label for="name">Parent's name</label><input id="name" name="name" autocomplete="name" required></div>
+        <div><label for="phone">WhatsApp number</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required></div></div>
+      <div class="grid2"><div><label for="child">Child's name</label><input id="child" name="child_name"></div>
+        <div><label for="age">Child's age</label><input id="age" name="child_age" type="number" min="3" max="80" data-num></div></div>
+      <div><label>Preferred batch</label><div class="slots" id="slots"><div class="muted small">Loading batches…</div></div></div>
+      <div><label for="email">Email (optional)</label><input id="email" name="email" type="email" autocomplete="email"></div>
+      <div><label for="msg">Anything we should know? (optional)</label><textarea id="msg" name="message" maxlength="500"></textarea></div>
+      <input name="website" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <div class="err" id="err"></div>
+      <button type="submit">Book a free trial</button>
+    </form>
+  </div>
+  <script type="module">
+    import { store } from '../lib/store.js';
+    import { formData, $ } from '../lib/ui.js';
+    import { esc, fmtTime, DAY_NAMES, waLink } from '../lib/util.js';
+    import { CONFIG } from '../config.js';
+
+    const s = await store();
+    const src = new URLSearchParams(location.search).get('src') || (document.referrer.includes('instagram') ? 'Instagram' : 'Website');
+    let settings = {};
+    try {
+      const [batches, st] = await Promise.all([s.list(s.demo ? 'batches' : 'public_batches', {}, { order: 'start_time', asc: true }), s.getSettings()]);
+      settings = st;
+      const open = batches.filter(b => b.active !== false);
+      $('#slots').innerHTML = open.map((b, i) => `<label class="slot"><input type="radio" name="preferred_batch" value="${b.id}" ${i === 0 ? 'checked' : ''}>
+        <span><b>${esc(b.name)}</b>${b.level ? ` · ${esc(b.level)}` : ''}<br><span class="muted small">${b.days.map(d => DAY_NAMES[d]).join(' ')} · ${fmtTime(b.start_time)} · ${b.mode === 'online' ? 'Online' : 'In studio'}</span></span></label>`).join('')
+        + `<label class="slot"><input type="radio" name="preferred_batch" value="" ${open.length ? '' : 'checked'}><span>Not sure yet</span></label>`;
+    } catch {
+      $('#slots').innerHTML = '<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>Any batch</span></label>';
+    }
+
+    $('#f').onsubmit = async e => {
+      e.preventDefault();
+      const f = formData(e.target);
+      f.preferred_batch = e.target.querySelector('[name=preferred_batch]:checked')?.value || '';
+      if (f.website) return; // filled only by spam bots
+      delete f.website;
+      if (!f.name || f.phone.replace(/\D/g, '').length < 10) return ($('#err').textContent = 'Please enter your name and a 10-digit WhatsApp number.');
+      const btn = e.target.querySelector('[type=submit]');
+      btn.disabled = true;
+      try {
+        await s.addLead({ ...f, source: src });
+        const wa = waLink(settings.coach_whatsapp, `Hi Coach, I just booked a free ${CONFIG.programName} trial for ${f.child_name || 'my child'}. - ${f.name}`);
+        $('#root').innerHTML = `<div class="done"><h1>Thank you, ${esc(f.name.split(' ')[0])}!</h1>
+          <p class="lead">The coach will call you on ${esc(f.phone)} soon to fix the trial class.</p>
+          ${wa ? `<a class="btn" href="${esc(wa)}">Say hi on WhatsApp</a>` : ''}</div>`;
+      } catch (err) {
+        btn.disabled = false;
+        $('#err').textContent = 'Could not send. Please try again. (' + err.message + ')';
+      }
+    };
+  </script>
+</body>
+</html>
