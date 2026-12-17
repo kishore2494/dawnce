@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612180347';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180347';
-import { DEMO_COACH } from '../lib/demo.js?v=202612180347';
-import { CONFIG } from '../config.js?v=202612180347';
+import { store, isDemo } from '../lib/store.js?v=202612180348';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180348';
+import { DEMO_COACH } from '../lib/demo.js?v=202612180348';
+import { CONFIG } from '../config.js?v=202612180348';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612180347';
+} from '../lib/util.js?v=202612180348';
 
 const root = $('#root');
 const D = {}; // all data
