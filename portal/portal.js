@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612180343';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180343';
-import { DEMO_COACH } from '../lib/demo.js?v=202612180343';
-import { CONFIG } from '../config.js?v=202612180343';
+import { store, isDemo } from '../lib/store.js?v=202612180347';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180347';
+import { DEMO_COACH } from '../lib/demo.js?v=202612180347';
+import { CONFIG } from '../config.js?v=202612180347';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612180343';
+} from '../lib/util.js?v=202612180347';
 
 const root = $('#root');
 const D = {}; // all data
@@ -28,8 +28,10 @@ async function init() {
   if (sess.profile?.role !== 'coach') {
     root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
       <h2>This portal is for coaches</h2><p class="muted">You are signed in as ${esc(sess.user.email)}. Parents use the Dawnce app.</p>
-      <a class="btn" href="../app/">Open the Dawnce app</a><button class="ghost" id="so">Sign out</button></div></div>`;
+      ${isDemo ? '<button id="as-coach">Switch to the coach demo</button>' : ''}
+      <a class="btn ${isDemo ? 'ghost' : ''}" href="../app/">Open the Dawnce app</a><button class="ghost" id="so">Sign out</button></div></div>`;
     $('#so').onclick = async () => { await s.signOut(); location.reload(); };
+    $('#as-coach')?.addEventListener('click', async () => { await s.signIn(DEMO_COACH); location.reload(); });
     return;
   }
   D.session = sess;

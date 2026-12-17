@@ -1,13 +1,13 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612180343';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180343';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612180343';
-import { CONFIG } from '../config.js?v=202612180343';
+import { store, isDemo } from '../lib/store.js?v=202612180347';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180347';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612180347';
+import { CONFIG } from '../config.js?v=202612180347';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612180343';
+} from '../lib/util.js?v=202612180347';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -22,8 +22,13 @@ async function init() {
   if (sess.profile?.role === 'coach') {
     root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
       <h2>You are signed in as coach</h2><p class="muted">The coach portal works best on a laptop.</p>
-      <a class="btn" href="../portal/">Open coach portal</a><button class="ghost" data-act="signout">Sign out</button></div></div>`;
-    root.onclick = e => e.target.closest('[data-act=signout]') && signOut();
+      <a class="btn" href="../portal/">Open coach portal</a>
+      ${isDemo ? '<button class="ghost" data-act="as-parent">Switch to the parent demo</button>' : ''}
+      <button class="ghost" data-act="signout">Sign out</button></div></div>`;
+    root.onclick = async e => {
+      if (e.target.closest('[data-act=signout]')) signOut();
+      if (e.target.closest('[data-act=as-parent]')) { await s.signIn(DEMO_PARENT); location.reload(); }
+    };
     return;
   }
   S.session = sess;
@@ -339,7 +344,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612180343')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612180347')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -372,7 +377,7 @@ function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612180343');
+      const { celebrate } = await import('../lib/dancer.js?v=202612180347');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
