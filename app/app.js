@@ -1,16 +1,16 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612180329';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180329';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612180329';
-import { CONFIG } from '../config.js?v=202612180329';
+import { store, isDemo } from '../lib/store.js?v=202612180340';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180340';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612180340';
+import { CONFIG } from '../config.js?v=202612180340';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612180329';
+} from '../lib/util.js?v=202612180340';
 
 const root = $('#root');
-const S = { tab: 'today', month: monthOf(today()) };
+const S = { tab: 'today', month: monthOf(today()), picking: 0 };
 let s;
 
 init();
@@ -305,13 +305,18 @@ function bind() {
   // Back in the app (phone unlocked, tab shown): fetch new feedback and re-check the class state.
   let lastLoad = Date.now();
   document.addEventListener('visibilitychange', async () => {
-    if (document.hidden || $('.modal-back') || Date.now() - lastLoad < 20000) return;
+    // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
+    if (document.hidden || $('.modal-back') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
     lastLoad = Date.now();
     try { await loadData(); render(); } catch { /* offline: keep what is shown */ }
   });
   setInterval(() => { if (!document.hidden && !$('.modal-back') && S.tab === 'today') render(); }, 60000);
+  root.addEventListener('click', e => { if (e.target.closest('label.btn')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
   root.addEventListener('change', e => {
-    if (e.target.matches('[data-pick]') && e.target.files[0]) { sendVideo(e.target.files[0]); e.target.value = ''; }
+    if (e.target.matches('[data-pick]')) {
+      S.picking = 0;
+      if (e.target.files[0]) { sendVideo(e.target.files[0]); e.target.value = ''; }
+    }
   });
 }
 
@@ -327,7 +332,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612180329')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612180340')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -360,7 +365,7 @@ function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612180329');
+      const { celebrate } = await import('../lib/dancer.js?v=202612180340');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
