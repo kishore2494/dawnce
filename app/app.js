@@ -1,15 +1,15 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612191910';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191910';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612191910';
-import { CONFIG } from '../config.js?v=202612191910';
+import { store, isDemo } from '../lib/store.js?v=202612191933';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191933';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612191933';
+import { CONFIG } from '../config.js?v=202612191933';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612191910';
+} from '../lib/util.js?v=202612191933';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612191910';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612191933';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -40,24 +40,30 @@ async function init() {
 }
 
 function showAuth() {
-  authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => location.reload() });
+  // After sign-in, go straight on to load the data: a full page reload here
+  // cost about 2 seconds on a 2 GB phone.
+  authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => { root.onclick = null; root.onsubmit = null; root.innerHTML = '<div class="auth"><div class="muted">Loading…</div></div>'; init(); } });
 }
 
 async function loadData() {
   const uidMe = S.session.user.id;
-  const [students, batches, announcements, settings] = await Promise.all([
+  // One round of requests: the access rules already limit attendance, videos
+  // and fees to this parent's children, so we need not wait for the child list.
+  // (A slow phone on mobile data pays for every extra round trip.)
+  const [students, batches, announcements, settings, attendance, videos, fees] = await Promise.all([
     s.list('students', { parent_id: uidMe }, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
     s.list('announcements'),
-    s.getSettings(),
+    s.getSettings('app'),
+    s.list('attendance', {}, { order: 'date' }),
+    s.list('videos'),
+    s.list('fees', {}, { order: 'month' }),
   ]);
   S.students = students.filter(st => st.status !== 'left');
   S.batches = batches;
   S.settings = settings;
-  const ids = S.students.map(st => st.id);
-  [S.attendance, S.videos, S.fees] = ids.length
-    ? await Promise.all([s.list('attendance', { student_id: ids }, { order: 'date' }), s.list('videos', { student_id: ids }), s.list('fees', { student_id: ids }, { order: 'month' })])
-    : [[], [], []];
+  const ids = new Set(S.students.map(st => st.id));
+  [S.attendance, S.videos, S.fees] = [attendance, videos, fees].map(rows => rows.filter(r => ids.has(r.student_id)));
   const saved = localStorage.getItem('dawnce-child');
   S.childId = S.students.some(st => st.id === saved) ? saved : S.students[0]?.id;
   const myBatches = new Set(S.students.map(st => st.batch_id));
@@ -288,7 +294,10 @@ async function loadLeaderboard() {
 
 // ---------- actions ----------
 
+let bound = false;
 function bind() {
+  if (bound) return; // listeners are added once per page
+  bound = true;
   root.addEventListener('click', async e => {
     const t = e.target;
     const tab = t.closest('[data-tab]')?.dataset.tab;
@@ -313,6 +322,13 @@ function bind() {
   });
   // Back in the app (phone unlocked, tab shown): fetch new feedback and re-check the class state.
   let lastLoad = Date.now();
+  // Say so when the phone is offline, instead of letting taps fail one by one.
+  const offBar = Object.assign(document.createElement('div'), { className: 'offline-bar', textContent: 'No internet connection. Check your data or Wi-Fi.' });
+  document.body.append(offBar);
+  const showNet = () => { offBar.hidden = navigator.onLine; };
+  addEventListener('offline', showNet);
+  addEventListener('online', showNet);
+  showNet();
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
     if (document.hidden || $('.modal-back') || $('.rec') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
@@ -321,14 +337,16 @@ function bind() {
   });
   setInterval(() => { if (!document.hidden && !$('.modal-back') && S.tab === 'today') render(); }, 60000);
   root.addEventListener('click', e => { if (e.target.closest('label.btn')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
-  // Android app: the back button closes a sheet, then goes to Today, then leaves the app.
+  // Android app: the back button closes a sheet, then goes to Today, then puts
+  // the app in the background (not closed), so opening it again is instant.
   window.Capacitor?.Plugins?.App?.addListener('backButton', () => {
     const rec = document.querySelector('.rec');
     if (rec) return rec.close();
     const open = document.querySelector('.celebrate, .modal-back');
     if (open) return open.click();
     if (S.tab !== 'today') { S.tab = 'today'; render(); window.scrollTo(0, 0); return; }
-    window.Capacitor.Plugins.App.exitApp();
+    const app = window.Capacitor.Plugins.App;
+    (app.minimizeApp ? app.minimizeApp() : app.exitApp());
   });
   root.addEventListener('change', e => {
     if (e.target.matches('[data-pick]')) {
@@ -350,7 +368,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612191910')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612191933')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -379,17 +397,18 @@ async function sendVideo(file) {
       // Large gallery videos are made smaller first (about 7 MB a minute), so uploads are quick on mobile data.
       file = await shrink(file, p => { btn.textContent = `Preparing ${Math.round(p * 100)}%`; });
       if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(`the video is ${Math.round(file.size / 1048576)} MB. Use "Record now" in the app: its videos are small`);
-      btn.textContent = 'Sending…';
+      const mb = (file.size / 1048576).toFixed(1);
+      btn.textContent = `Sending ${mb} MB…`;
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const path = `${st.id}/${today()}-${uid()}.${ext}`;
-      await s.upload(file, path);
+      await s.upload(file, path, p => { btn.textContent = p < 1 ? `Sending ${mb} MB · ${Math.round(p * 100)}%` : 'Saving…'; });
       const before = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       const row = await s.insert('videos', { student_id: st.id, storage_path: path, size_bytes: file.size, note: formData(e.target).note, status: 'submitted' });
       S.videos.push(row);
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612191910');
+      const { celebrate } = await import('../lib/dancer.js?v=202612191933');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
@@ -410,7 +429,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612191910').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612191933').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {

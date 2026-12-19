@@ -7,7 +7,7 @@
   <title>Join Dawnce · Locker Tamizh</title>
   <meta name="description" content="Book a free trial of Dawnce, the early-morning online dance class by Locker Tamizh.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612191910">
+  <link rel="stylesheet" href="../styles/base.css?v=202612191933">
   <style>
     .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
     .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
@@ -29,7 +29,7 @@
     <img class="logo" src="../assets/lt-website-header-white.svg" alt="Locker Tamizh">
     <h1>Start your mornings dancing</h1>
     <p class="lead">Dawnce is a live online dance class at sunrise. Leave your details and the coach will call you to set up a free trial class.</p>
-    <form id="f" class="card stack" method="post" action="#" novalidate>
+    <form id="f" class="card stack" method="post" action="#" onsubmit="return false" novalidate>
       <div class="grid2"><div><label for="name">Parent's name</label><input id="name" name="name" autocomplete="name" required></div>
         <div><label for="phone">WhatsApp number</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required></div></div>
       <div class="grid2"><div><label for="child">Child's name</label><input id="child" name="child_name"></div>
@@ -42,7 +42,12 @@
       <button type="submit">Book a free trial</button>
     </form>
   </div>
+  <script>
+    // If the page script cannot run, say so instead of failing silently.
+    setTimeout(function () { if (!window.enrollReady) { var e = document.getElementById('err'); if (e) e.textContent = 'This form did not load properly. Please refresh the page.'; } }, 8000);
+  </script>
   <script type="module">
+    window.enrollReady = true;
     import { store } from '../lib/store.js';
     import { formData, $ } from '../lib/ui.js';
     import { esc, fmtTime, fmtDays, waLink, cleanPhone } from '../lib/util.js';
@@ -59,9 +64,9 @@
       const [batches, st] = await Promise.all([s.list(s.demo ? 'batches' : 'public_batches', {}, { order: 'start_time', asc: true }), contact.catch(() => ({}))]);
       settings = st;
       const open = batches.filter(b => b.active !== false);
-      $('#slots').innerHTML = open.map((b, i) => `<label class="slot"><input type="radio" name="preferred_batch" value="${b.id}" ${i === 0 ? 'checked' : ''}>
+      $('#slots').innerHTML = open.map((b, i) => `<label class="slot"><input type="radio" name="preferred_batch" value="${b.id}">
         <span><b>${esc(b.name)}</b>${b.level ? ` · ${esc(b.level)}` : ''}<br><span class="muted small">${fmtDays(b.days)} · ${fmtTime(b.start_time)} · ${b.mode === 'online' ? 'Online' : 'In studio'}</span></span></label>`).join('')
-        + `<label class="slot"><input type="radio" name="preferred_batch" value="" ${open.length ? '' : 'checked'}><span>Not sure yet</span></label>`;
+        + `<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>Not sure yet</span></label>`;
     } catch {
       $('#slots').innerHTML = '<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>Any batch</span></label>';
     }
@@ -82,8 +87,8 @@
         await s.addLead({ ...f, source: src });
         const wa = waLink(settings.coach_whatsapp, `Hi Coach, I just booked a free ${CONFIG.programName} trial for ${f.child_name || 'my child'}. - ${f.name}`);
         $('#root').innerHTML = `<div class="done"><canvas class="done-dancer" aria-hidden="true"></canvas>
-          <h1>Thank you, ${esc(f.name.split(' ')[0])}!</h1>
-          <p class="lead">${f.child_name ? esc(f.child_name) + "'s" : 'Your'} free trial is booked. Here is what happens next:</p>
+          <h1>Thank you, ${esc(f.name)}!</h1>
+          <p class="lead">We have your request for ${f.child_name ? esc(f.child_name) + "'s" : 'a'} free trial class. Here is what happens next:</p>
           <ol class="steps"><li>The coach calls you on <b>${esc(f.phone)}</b> to pick a day.</li><li>You get the class link on WhatsApp.</li><li>Your child dances at sunrise. Camera on, comfortable clothes.</li></ol>
           ${wa ? `<a class="btn" href="${esc(wa)}">Say hi on WhatsApp</a>` : ''}</div>`;
         scrollTo(0, 0);

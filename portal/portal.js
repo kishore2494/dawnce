@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612191910';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191910';
-import { DEMO_COACH } from '../lib/demo.js?v=202612191910';
-import { CONFIG } from '../config.js?v=202612191910';
+import { store, isDemo } from '../lib/store.js?v=202612191933';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191933';
+import { DEMO_COACH } from '../lib/demo.js?v=202612191933';
+import { CONFIG } from '../config.js?v=202612191933';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612191910';
+} from '../lib/util.js?v=202612191933';
 
 const root = $('#root');
 const D = {}; // all data
@@ -291,15 +291,26 @@ const pages = {
   leads() {
     const STAT = [['new', 'New'], ['called', 'Called'], ['trial', 'Trial class'], ['joined', 'Joined'], ['lost', 'Not now']];
     const list = D.leads.filter(l => UI.leadFilter === 'all' || (UI.leadFilter === 'open' ? !['joined', 'lost'].includes(l.status) : l.status === UI.leadFilter));
+    // Same WhatsApp number as another lead or a parent account: flag it, so one family is not called twice.
+    const key = p => String(p || '').replace(/\D/g, '').slice(-10);
+    const seen = {};
+    for (const l of D.leads) if (key(l.phone).length === 10) (seen[key(l.phone)] ||= []).push(l);
+    const parentByPhone = Object.fromEntries(D.profiles.filter(p => p.role !== 'coach' && key(p.phone).length === 10).map(p => [key(p.phone), p]));
+    const dupNote = l => {
+      const k = key(l.phone); if (k.length !== 10) return '';
+      if (parentByPhone[k]) return `<span class="pill warn small" title="Same number as a parent account">Parent: ${esc(parentByPhone[k].full_name || 'account')}</span>`;
+      const others = (seen[k] || []).filter(x => x.id !== l.id);
+      return others.length ? `<span class="pill warn small" title="Same number as ${others.length} other lead${others.length === 1 ? '' : 's'}">Asked ${others.length + 1}×</span>` : '';
+    };
     return `
       <div class="page-head"><div><h1>Leads</h1><div class="muted">From the sign-up form at <a href="../enroll/" target="_blank">/enroll</a>, or added by hand.</div></div>
         <div class="tools">
           <select data-ui="leadFilter">${[['open', 'Open'], ...STAT, ['all', 'All']].map(([v, l]) => `<option value="${v}" ${v === UI.leadFilter ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <button class="small" data-act="add-lead">+ Add lead</button></div></div>
-      <div class="table-wrap"><table class="t">
+      <div class="table-wrap"><table class="t leads-t">
         <thead><tr><th>Parent</th><th>Child</th><th>Batch wanted</th><th>Source</th><th>Status</th><th>Notes</th><th></th></tr></thead>
         <tbody>${list.map(l => `<tr data-lead="${l.id}">
-          <td><b>${esc(l.name)}</b><div class="small">${l.phone ? `<a class="muted" href="${esc(waLink(l.phone, `Hi ${firstName(l.name)}, this is Coach Tamizh from ${CONFIG.programName}. Thanks for your interest!`))}" target="_blank" rel="noopener">WhatsApp ${esc(l.phone)}</a> · <a class="muted" href="tel:${esc(l.phone)}">Call</a>` : esc(l.email || '')}</div>
+          <td><b>${esc(l.name)}</b> ${dupNote(l)}<div class="small">${l.phone ? `<a class="muted" href="${esc(waLink(l.phone, `Hi ${firstName(l.name)}, this is Coach Tamizh from ${CONFIG.programName}. Thanks for your interest!`))}" target="_blank" rel="noopener">WhatsApp ${esc(l.phone)}</a> · <a class="muted" href="tel:${esc(l.phone)}">Call</a>` : esc(l.email || '')}</div>
             <div class="small faint">${fmtWhen(l.created_at)}</div></td>
           <td>${esc(l.child_name || '')}${l.child_age ? `<div class="small muted">${l.child_age} yrs</div>` : ''}</td>
           <td>${esc(batchById(l.preferred_batch)?.name || l.preferred_batch || '')}</td>
@@ -464,7 +475,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612191910')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612191933')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');

@@ -31,6 +31,10 @@ table.t th { text-align: left; font-size: 12px; color: var(--muted); font-weight
 table.t td { padding: 10px; border-bottom: 1px solid #1c1c1c; vertical-align: middle; }
 table.t tr:hover td { background: #0b0b0b; }
 .scroll-x { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+/* Leads: keep the status box and notes readable on a 1024 px laptop; the table scrolls if it must. */
+.leads-t { min-width: 900px; }
+.leads-t select[data-lead-status] { min-width: 120px; }
+.leads-t input[data-lead-notes] { min-width: 150px; }
 .table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .who { display: flex; align-items: center; gap: 10px; }
 .who small { display: block; color: var(--muted); font-size: 12px; }
