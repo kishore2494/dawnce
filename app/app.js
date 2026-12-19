@@ -1,13 +1,15 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612191628';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191628';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612191628';
-import { CONFIG } from '../config.js?v=202612191628';
+import { store, isDemo } from '../lib/store.js?v=202612191730';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191730';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612191730';
+import { CONFIG } from '../config.js?v=202612191730';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612191628';
+} from '../lib/util.js?v=202612191730';
+
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612191730';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -170,7 +172,8 @@ const views = {
       <div class="card stack">
         <p>Record today's practice and send it to the coach. Short clips are best: under 1 minute.</p>
         <div class="row">
-          <label class="btn grow" style="margin:0;color:#000">Record now<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>
+          ${canRecord() ? `<button class="grow" data-act="record">Record now</button>`
+            : `<label class="btn grow" style="margin:0;color:#000">Record now<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>`}
           <label class="btn ghost grow" style="margin:0">Choose video<input type="file" accept="video/*" class="hidden" data-pick></label>
         </div>
       </div>
@@ -304,6 +307,7 @@ function bind() {
     if (play) return playVideo(play);
     const act = t.closest('[data-act]')?.dataset.act;
     if (act === 'checkin') return checkIn(t.closest('button'));
+    if (act === 'record') { const f = await openRecorder({ title: `${child().name}'s practice` }); if (f) sendVideo(f); return; }
     if (act === 'signout') return signOut();
     if (act === 'refresh') { await loadData(); render(); }
   });
@@ -311,7 +315,7 @@ function bind() {
   let lastLoad = Date.now();
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
-    if (document.hidden || $('.modal-back') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
+    if (document.hidden || $('.modal-back') || $('.rec') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
     lastLoad = Date.now();
     try { await loadData(); render(); } catch { /* offline: keep what is shown */ }
   });
@@ -319,6 +323,8 @@ function bind() {
   root.addEventListener('click', e => { if (e.target.closest('label.btn')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
   // Android app: the back button closes a sheet, then goes to Today, then leaves the app.
   window.Capacitor?.Plugins?.App?.addListener('backButton', () => {
+    const rec = document.querySelector('.rec');
+    if (rec) return rec.close();
     const open = document.querySelector('.celebrate, .modal-back');
     if (open) return open.click();
     if (S.tab !== 'today') { S.tab = 'today'; render(); window.scrollTo(0, 0); return; }
@@ -344,17 +350,18 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612191628')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612191730')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
   }
 }
 
-function sendVideo(file) {
+async function sendVideo(file) {
   const st = child();
-  const mb = file.size / 1048576;
-  if (mb > CONFIG.maxVideoMB) return toast(`That video is ${Math.round(mb)} MB. Please send one under ${CONFIG.maxVideoMB} MB (about 1 minute).`);
+  if (!/^video\//.test(file.type || 'video/')) return toast('Please pick a video.');
+  const secs = await durationOf(file);
+  if (secs > 180) return toast(`That video is ${Math.round(secs / 60)} minutes long. Please send a clip under 3 minutes.`);
   const url = URL.createObjectURL(file);
   const m = modal(`
     <h2>Send to coach</h2>
@@ -366,8 +373,12 @@ function sendVideo(file) {
   m.el.querySelector('#vform').onsubmit = async e => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
-    btn.disabled = true; btn.textContent = 'Sending…';
+    btn.disabled = true; btn.textContent = 'Preparing…';
     try {
+      // Large gallery videos are made smaller first (about 7 MB a minute), so uploads are quick on mobile data.
+      file = await shrink(file, p => { btn.textContent = `Preparing ${Math.round(p * 100)}%`; });
+      if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(`the video is ${Math.round(file.size / 1048576)} MB; please send a shorter clip`);
+      btn.textContent = 'Sending…';
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const path = `${st.id}/${today()}-${uid()}.${ext}`;
       await s.upload(file, path);
@@ -377,7 +388,7 @@ function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612191628');
+      const { celebrate } = await import('../lib/dancer.js?v=202612191730');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
@@ -396,7 +407,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612191628').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612191730').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
