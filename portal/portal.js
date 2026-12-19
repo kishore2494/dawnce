@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612192108';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192108';
-import { DEMO_COACH } from '../lib/demo.js?v=202612192108';
-import { CONFIG } from '../config.js?v=202612192108';
+import { store, isDemo } from '../lib/store.js?v=202612200107';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612200107';
+import { DEMO_COACH } from '../lib/demo.js?v=202612200107';
+import { CONFIG } from '../config.js?v=202612200107';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612192108';
+} from '../lib/util.js?v=202612200107';
 
 const root = $('#root');
 const D = {}; // all data
@@ -14,7 +14,7 @@ const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilt
 let s;
 
 const PAGES = [
-  ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['videos', 'Videos'], ['students', 'Students'],
+  ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['calls', 'Calls'], ['videos', 'Videos'], ['students', 'Students'],
   ['families', 'Families'], ['batches', 'Batches'], ['leads', 'Leads'], ['fees', 'Fees'],
   ['rewards', 'Rewards'], ['announcements', 'Announcements'], ['settings', 'Settings'],
 ];
@@ -36,21 +36,24 @@ async function init() {
   }
   D.session = sess;
   await loadAll();
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); });
+  s.onMeetings(() => refreshCalls());
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('input', e => { if (e.target.dataset.ui === 'q') onChange(e); });
   render();
   // Keep today's check-ins fresh while the dashboard or attendance page is open.
   setInterval(async () => {
-    if (document.hidden || !['dashboard', 'attendance'].includes(page()) || $('.modal-back')) return;
+    if (document.hidden || $('.modal-back')) return;
+    if (page() === 'calls') return refreshCalls();
+    if (!['dashboard', 'attendance'].includes(page())) return;
     D.attendance = await s.list('attendance', {}, { order: 'date' });
     render();
   }, 30000);
 }
 
 async function loadAll() {
-  [D.profiles, D.students, D.batches, D.attendance, D.videos, D.fees, D.leads, D.announcements, D.settings] = await Promise.all([
+  [D.profiles, D.students, D.batches, D.attendance, D.videos, D.fees, D.leads, D.announcements, D.settings, D.meetings, D.invites] = await Promise.all([
     s.list('profiles', {}, { order: 'full_name', asc: true }),
     s.list('students', {}, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
@@ -60,6 +63,8 @@ async function loadAll() {
     s.list('leads'),
     s.list('announcements'),
     s.getSettings(),
+    s.list('meetings', {}, { order: 'starts_at', asc: true }),
+    s.list('meeting_invites', {}, { order: null }),
   ]);
   setCheckinOpen(D.settings.checkin_open_min);
   if (!UI.attBatch) UI.attBatch = D.batches.find(b => runsOn(b, today()))?.id || D.batches[0]?.id || '';
@@ -79,19 +84,20 @@ function counts() {
     leads: D.leads.filter(l => l.status === 'new').length,
     families: parents().filter(p => !D.students.some(st => st.parent_id === p.id)).length,
     fees: D.fees.filter(f => f.month === m && f.status === 'due').length,
+    calls: D.meetings.filter(x => x.status === 'live').length,
   };
 }
 
 function render() {
   const p = PAGES.some(([k]) => k === page()) ? page() : 'dashboard';
   const c = counts();
-  const badge = { videos: c.videos, leads: c.leads, families: c.families, fees: c.fees };
+  const badge = { videos: c.videos, leads: c.leads, families: c.families, fees: c.fees, calls: c.calls };
   root.innerHTML = `
     ${demoBar(async () => { await s.reset(); location.reload(); })}
     <div class="shell" id="shell">
       <aside class="side">
         <div class="brand"><img src="../assets/browser-icon.svg" alt=""><div><b>${esc(CONFIG.programName)}</b><small>Coach portal</small></div></div>
-        ${PAGES.map(([k, label]) => `<a class="nav ${p === k ? 'on' : ''}" href="#${k}">${label}${badge[k] ? `<span class="count">${badge[k]}</span>` : ''}</a>`).join('')}
+        ${PAGES.map(([k, label]) => `<a class="nav ${p === k ? 'on' : ''}" href="#${k}">${label}${badge[k] ? `<span class="count${k === 'calls' ? ' live' : ''}"${k === 'calls' ? ' title="Live now"' : ''}>${badge[k]}</span>` : ''}</a>`).join('')}
         <div class="foot"><div>${esc(D.session.profile.full_name || D.session.user.email)}</div>
           <button class="link" data-act="signout" style="padding-left:0">Sign out</button> · <a href="../app/" class="muted">Parent app</a></div>
       </aside>
@@ -148,6 +154,7 @@ const pages = {
                 <span class="pill ${st8 === 'open' ? 'solid' : ''}">${isHomeDay(b) ? (st8 === 'before' ? 'Home workout today' : '● Home workout') : st8 === 'open' ? '● Live now' : st8 === 'before' ? 'Later today' : 'Finished'}</span></div>
               <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, t)).join('') || '<div class="muted">No students in this batch.</div>'}</div>
               <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+                ${isHomeDay(b) ? '' : `<button class="small" data-start-class="${b.id}">${D.meetings.some(x => x.kind === 'batch' && x.batch_id === b.id && x.status === 'live') ? 'Join video class' : 'Start video class'}</button>`}
                 ${b.meet_url && !isHomeDay(b) ? `<a class="btn ghost small" href="${esc(b.meet_url)}" target="_blank" rel="noopener">Open class link</a>` : ''}
                 <a class="btn ghost small" href="${esc('https://wa.me/?text=' + encodeURIComponent(isHomeDay(b)
                   ? `Good morning! Today is a home workout day for ${b.name}. ${b.home_note ? b.home_note.replace(/[.!?]*$/, '.') : ''} When you finish, tap "We did it" in the ${CONFIG.programName} app.`.replace(/\s+/g, ' ')
@@ -210,6 +217,38 @@ const pages = {
         <div class="tools"><input type="month" data-ui="regMonth" value="${UI.regMonth}" max="${monthOf(t)}"></div></div>
       <div class="table-wrap"><table class="register"><thead>${head}</thead><tbody>${body || `<tr><td class="name muted">No students</td></tr>`}</tbody></table></div>
       <p class="small faint">Tap a box to mark or unmark. Grey columns are days without this batch's class.</p>`}`;
+  },
+
+  calls() {
+    const live = D.meetings.filter(m => m.status === 'live');
+    const next = D.meetings.filter(m => m.status === 'scheduled');
+    const past = D.meetings.filter(m => m.status === 'ended')
+      .sort((a, b) => String(b.live_at || b.starts_at).localeCompare(String(a.live_at || a.starts_at))).slice(0, 20);
+    return `
+      <div class="page-head"><div><h1>Video calls</h1><div class="muted">Families join from the Dawnce app. No Zoom or Meet needed.</div></div>
+        <div class="tools"><button class="small" data-act="new-call">+ New call</button></div></div>
+      <h3 class="section-h">Live now</h3>
+      ${live.length ? `<div class="cards">${live.map(m => `<div class="card call-row stack">
+        <div class="row spread"><span class="pill live-pill"><i></i>Live${m.live_at ? ` since ${hhmm(m.live_at)}` : ''}</span><span class="muted small">${callKind(m)}</span></div>
+        <h3>${esc(m.title)}</h3><div class="muted small">${esc(invitedNames(m))}</div>
+        <div class="row wrap"><button class="small" data-join-call="${m.id}">Join</button><button class="danger small" data-end-call="${m.id}">End for everyone</button>
+          <button class="ghost small" data-wa-call="${m.id}">Send on WhatsApp</button></div></div>`).join('')}</div>`
+        : '<div class="card empty">No call is live. Start one with "+ New call", or with "Start video class" on the dashboard.</div>'}
+      <h3 class="section-h">Coming up</h3>
+      ${next.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>When</th><th>Call</th><th>Invited</th><th></th></tr></thead><tbody>${next.map(m => `<tr>
+        <td><b>${fmtDate(m.starts_at, { weekday: 'short', day: 'numeric', month: 'short' })}</b><div class="small muted">${hhmm(m.starts_at)} · ${m.duration_min} min${Date.parse(m.starts_at) < Date.now() ? ' · <span class="warn-t">time passed</span>' : ''}</div></td>
+        <td>${esc(m.title)}<div class="small muted">${callKind(m)}</div></td><td class="small">${esc(invitedNames(m))}</td>
+        <td><div class="acts"><button class="small" data-start-call="${m.id}">Start</button><button class="ghost small" data-wa-call="${m.id}">WhatsApp</button>
+          <button class="ghost small" data-edit-call="${m.id}">Edit time</button><button class="danger small" data-cancel-call="${m.id}">Cancel</button></div></td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="card empty">Nothing scheduled.</div>'}
+      <h3 class="section-h">Past</h3>
+      ${past.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>When</th><th>Call</th><th>Invited</th><th>Joined</th><th>Length</th></tr></thead><tbody>${past.map(m => {
+        const joined = D.invites.filter(i => i.meeting_id === m.id && i.joined_at).map(i => studentById(i.student_id)?.name).filter(Boolean);
+        const mins = m.live_at && m.ended_at ? Math.max(1, Math.round((Date.parse(m.ended_at) - Date.parse(m.live_at)) / 60000)) : null;
+        return `<tr><td>${fmtWhen(m.live_at || m.starts_at)}</td><td>${esc(m.title)}<div class="small muted">${callKind(m)}</div></td>
+          <td class="small">${esc(invitedNames(m))}</td><td class="small">${joined.length ? esc(joined.join(', ')) : '<span class="faint">Nobody</span>'}</td>
+          <td>${mins ? mins + ' min' : '<span class="faint">Not started</span>'}</td></tr>`;
+      }).join('')}</tbody></table></div>` : '<div class="card empty">No calls yet.</div>'}`;
   },
 
   videos() {
@@ -434,6 +473,206 @@ function greeting() {
   return h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
 }
 
+// ---------- video calls ----------
+
+const istTime = iso => new Date(iso).toLocaleTimeString('en-GB', { timeZone: CONFIG.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const istDate = iso => today(new Date(iso));
+const hhmm = iso => fmtTime(istTime(iso));
+const fromIst = (date, time) => new Date(`${date}T${time}:00+05:30`).toISOString();
+const callKind = m => (m.kind === 'one' ? '1-to-1' : m.kind === 'batch' ? `Whole batch · ${esc(batchById(m.batch_id)?.name || '')}` : 'Group');
+const invitedKids = m => D.invites.filter(i => i.meeting_id === m.id).map(i => studentById(i.student_id)).filter(Boolean);
+function invitedNames(m) {
+  const kids = invitedKids(m).map(st => st.name);
+  if (m.kind === 'batch') return `${batchById(m.batch_id)?.name || 'Batch'} (${kids.length} ${kids.length === 1 ? 'child' : 'children'})`;
+  return kids.join(', ') || 'Nobody yet';
+}
+
+let callFetch = null;
+function refreshCalls() {
+  return (callFetch ||= (async () => {
+    try {
+      const sig = () => JSON.stringify([D.meetings.map(m => [m.id, m.status, m.starts_at, m.duration_min]), D.invites.map(i => [i.meeting_id, i.student_id, i.joined_at])]);
+      const before = sig();
+      const liveBefore = counts().calls;
+      [D.meetings, D.invites] = await Promise.all([s.list('meetings', {}, { order: 'starts_at', asc: true }), s.list('meeting_invites', {}, { order: null })]);
+      if (sig() !== before && (['calls', 'dashboard'].includes(page()) || counts().calls !== liveBefore)) render();
+    } catch { /* offline: keep what is shown */ } finally { callFetch = null; }
+  })());
+}
+
+async function startCall(m) {
+  const { openCall } = await import('../lib/call.js?v=202612200107');
+  await openCall({ meeting: m, store: s, role: 'coach' });
+  await refreshCalls();
+  render();
+}
+
+async function endCall(m) {
+  if (!confirm(`End "${m.title}" for everyone? Families still in the call are sent out.`)) return;
+  try {
+    Object.assign(m, await s.update('meetings', m.id, { status: 'ended', ended_at: new Date().toISOString() }));
+    toast('Call ended');
+  } catch (err) { toast('Could not end: ' + err.message); }
+  render();
+}
+
+async function createCall({ title, kind, batch_id = null, students, starts_at, duration_min }) {
+  const m = await s.insert('meetings', { title, kind, batch_id, starts_at, duration_min, status: 'scheduled' });
+  D.meetings.push(m);
+  D.invites.push(...await s.insertMany('meeting_invites', students.map(id => ({ meeting_id: m.id, student_id: id }))));
+  return m;
+}
+
+// Dashboard: today's class as a video call for the whole batch (reused if one is already open today).
+async function startClass(batchId) {
+  const b = batchById(batchId);
+  let m = D.meetings.find(x => x.kind === 'batch' && x.batch_id === batchId && x.status !== 'ended' && istDate(x.starts_at) === today());
+  try {
+    m ||= await createCall({
+      title: b.name, kind: 'batch', batch_id: b.id, students: active().filter(st => st.batch_id === b.id).map(st => st.id),
+      starts_at: new Date().toISOString(), duration_min: Math.min(240, Math.max(5, Number(b.duration_min) || 30)),
+    });
+  } catch (err) { return toast('Could not start: ' + err.message); }
+  startCall(m);
+}
+
+function callInviteText(m, parent, kids) {
+  const coach = firstName(D.session.profile.full_name);
+  const by = coach ? `Coach ${coach}` : 'The coach';
+  const hi = firstName(parent.full_name) ? `Hi ${firstName(parent.full_name)}, ` : 'Hello! ';
+  const who = kids.map(k => firstName(k.name)).join(' and ');
+  if (m.status === 'live') return `${hi}${by} is on a video call with ${who} right now. Open the ${CONFIG.programName} app and tap "Join now".`;
+  const d = istDate(m.starts_at);
+  const day = d === today() ? 'today' : d === addDays(today(), 1) ? 'tomorrow' : `on ${fmtDate(m.starts_at, { weekday: 'long', day: 'numeric', month: 'short' })}`;
+  return `${hi}${by} has a video call with ${who} ${day} at ${hhmm(m.starts_at)}. Open the ${CONFIG.programName} app a few minutes before and tap "Join now" when the call starts.`;
+}
+
+function waInvites(m) {
+  const kids = m.kind === 'batch' ? active().filter(st => st.batch_id === m.batch_id) : invitedKids(m);
+  const families = [...new Set(kids.map(st => st.parent_id).filter(Boolean))]
+    .map(id => ({ p: parentById(id), kids: kids.filter(st => st.parent_id === id) })).filter(f => f.p);
+  const rows = families.map(({ p, kids: ks }) => {
+    const link = p.phone ? waLink(p.phone, callInviteText(m, p, ks)) : '';
+    return `<div class="item"><div class="grow"><b>${esc(p.full_name || p.email)}</b><div class="small muted">${esc(ks.map(k => k.name).join(', '))}</div></div>
+      ${link ? `<a class="btn small" href="${esc(link)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : '<span class="small faint">No phone number</span>'}</div>`;
+  });
+  const noAccount = kids.filter(st => !st.parent_id).length;
+  modal(`<h2>Invite on WhatsApp</h2>
+    <p class="muted" style="margin-top:-6px">${esc(m.title)} · ${m.status === 'live' ? 'live now' : `${fmtDate(m.starts_at, { weekday: 'short', day: 'numeric', month: 'short' })}, ${hhmm(m.starts_at)}`}</p>
+    <div class="checklist">${rows.join('') || '<div class="muted">No invited family has an account yet.</div>'}</div>
+    ${noAccount ? `<p class="small faint">${noAccount} invited ${noAccount === 1 ? 'child has' : 'children have'} no parent account yet, so they cannot join from the app.</p>` : ''}
+    <button class="ghost" data-close style="margin-top:14px;width:100%">Done</button>`);
+}
+
+function callForm() {
+  const kids = active();
+  const groups = [...D.batches.map(b => ({ name: b.name, id: b.id, kids: kids.filter(st => st.batch_id === b.id) })),
+    { name: 'No batch', id: 'none', kids: kids.filter(st => !batchById(st.batch_id)) }].filter(g => g.kids.length);
+  const soon = new Date(Date.now() + 3600e3).toISOString();
+  const m = modal(`
+    <h2>New video call</h2>
+    <form class="stack" id="cf">
+      <div><label>Title</label><input name="title" value="Video call" maxlength="80" required></div>
+      <div><label>Who</label><div class="seg">${[['one', 'One child'], ['group', 'Several children'], ['batch', 'Whole batch']].map(([v, l], i) => `<label><input type="radio" name="who" value="${v}" ${i ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div></div>
+      <div data-who="one"><select name="student">${groups.map(g => `<optgroup label="${esc(g.name)}">${g.kids.map(st => `<option value="${st.id}">${esc(st.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+      <div data-who="group" hidden>
+        <input type="search" placeholder="Search children" data-kid-q>
+        <div class="kid-pick">${groups.map(g => `<div class="kid-group"><div class="kid-batch"><b>${esc(g.name)}</b><button type="button" class="link small" data-all="${g.id}">Pick all</button></div>
+          ${g.kids.map(st => `<label data-kid="${esc(st.name.toLowerCase())}"><input type="checkbox" name="kids" data-group value="${st.id}" data-batch="${g.id}"> ${esc(st.name)}</label>`).join('')}</div>`).join('')}</div>
+        <div class="small muted" data-picked></div>
+      </div>
+      <div data-who="batch" hidden><select name="batch">${D.batches.filter(b => b.active !== false).map(b => `<option value="${b.id}">${esc(b.name)} · ${kids.filter(st => st.batch_id === b.id).length} children</option>`).join('')}</select></div>
+      <div><label>When</label><div class="seg">${[['now', 'Now'], ['later', 'Later']].map(([v, l], i) => `<label><input type="radio" name="when" value="${v}" ${i ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div></div>
+      <div class="grid3">
+        <div data-when="later" hidden><label>Date</label><input type="date" name="date" value="${istDate(soon)}" min="${today()}"></div>
+        <div data-when="later" hidden><label>Time</label><input type="time" name="time" value="${istTime(soon).slice(0, 2)}:00"></div>
+        <div><label>Length (minutes)</label><input type="number" name="duration_min" data-num min="5" max="240" value="30"></div>
+      </div>
+      <div class="row"><span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Start call now</button></div>
+    </form>`);
+  const form = m.el.querySelector('#cf');
+  const titleIn = form.elements.title;
+  let titleAuto = true;
+  titleIn.addEventListener('input', () => { titleAuto = false; });
+  const val = name => form.querySelector(`[name=${name}]:checked`)?.value;
+  const sync = () => {
+    const who = val('who');
+    const when = val('when');
+    form.querySelectorAll('[data-who]').forEach(x => { x.hidden = x.dataset.who !== who; });
+    form.querySelectorAll('[data-when]').forEach(x => { x.hidden = x.dataset.when !== when; });
+    form.querySelector('[type=submit]').textContent = when === 'now' ? 'Start call now' : 'Schedule call';
+    if (titleAuto) titleIn.value = who === 'batch' ? batchById(form.elements.batch.value)?.name || 'Video call' : 'Video call';
+    const n = form.querySelectorAll('[name=kids]:checked').length;
+    form.querySelector('[data-picked]').textContent = n ? `${n} picked` : 'None picked';
+  };
+  form.addEventListener('change', sync);
+  form.querySelector('[data-kid-q]').addEventListener('input', e => {
+    const q = e.target.value.trim().toLowerCase();
+    form.querySelectorAll('[data-kid]').forEach(l => { l.hidden = !!q && !l.dataset.kid.includes(q); });
+  });
+  form.addEventListener('click', e => {
+    const all = e.target.closest('[data-all]');
+    if (!all) return;
+    const boxes = [...form.querySelectorAll(`[name=kids][data-batch="${all.dataset.all}"]`)].filter(b => !b.closest('label').hidden);
+    const on = !boxes.every(b => b.checked);
+    boxes.forEach(b => { b.checked = on; });
+    sync();
+  });
+  sync();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const f = formData(form);
+    const who = val('who');
+    const later = val('when') === 'later';
+    const duration = Number(f.duration_min) || 30;
+    if (duration < 5 || duration > 240) return toast('Length must be 5 to 240 minutes.');
+    let students = [];
+    if (who === 'one') students = f.student ? [f.student] : [];
+    if (who === 'group') students = f.kids || [];
+    if (who === 'batch') {
+      if (!f.batch) return toast('Add a batch first.');
+      students = kids.filter(st => st.batch_id === f.batch).map(st => st.id);
+    }
+    if (who !== 'batch' && !students.length) return toast(who === 'one' ? 'Pick a child.' : 'Pick at least one child.');
+    let starts = new Date().toISOString();
+    if (later) {
+      if (!f.date || !f.time) return toast('Pick the date and time.');
+      starts = fromIst(f.date, f.time);
+      if (Date.parse(starts) < Date.now() - 60000) return toast('That time has passed. Pick a later time.');
+    }
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const call = await createCall({ title: f.title || 'Video call', kind: who, batch_id: who === 'batch' ? f.batch : null, students, starts_at: starts, duration_min: duration });
+      m.close();
+      render();
+      if (later) { toast('Call scheduled'); waInvites(call); } else startCall(call);
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
+  };
+}
+
+function callTimeForm(mt) {
+  const m = modal(`
+    <h2>Edit time</h2><p class="muted" style="margin-top:-6px">${esc(mt.title)}</p>
+    <form class="stack" id="ctf">
+      <div class="grid3"><div><label>Date</label><input type="date" name="date" value="${istDate(mt.starts_at)}" min="${today()}"></div>
+        <div><label>Time</label><input type="time" name="time" value="${istTime(mt.starts_at)}"></div>
+        <div><label>Length (minutes)</label><input type="number" name="duration_min" data-num min="5" max="240" value="${mt.duration_min}"></div></div>
+      <div class="row"><span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
+    </form>`);
+  m.el.querySelector('#ctf').onsubmit = async e => {
+    e.preventDefault();
+    const f = formData(e.target);
+    const duration = Number(f.duration_min) || 30;
+    if (!f.date || !f.time) return toast('Pick the date and time.');
+    if (duration < 5 || duration > 240) return toast('Length must be 5 to 240 minutes.');
+    try {
+      Object.assign(mt, await s.update('meetings', mt.id, { starts_at: fromIst(f.date, f.time), duration_min: duration }));
+      m.close(); toast('Saved'); render();
+    } catch (err) { toast('Could not save: ' + err.message); }
+  };
+}
+
 function attRow(st, b, date) {
   const a = D.attendance.find(x => x.student_id === st.id && x.date === date && x.status === 'present');
   return `<div class="item"><button class="tick ${a ? 'on' : ''}" data-tick="${st.id}|${date}|${b.id}" aria-label="Present">✓</button>
@@ -485,7 +724,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612192108')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612200107')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -520,6 +759,26 @@ async function onClick(e) {
     return;
   }
 
+  if (act === 'new-call') return callForm();
+  const callAct = ['join-call', 'start-call', 'end-call', 'cancel-call', 'edit-call', 'wa-call'].find(k => d('data-' + k));
+  if (callAct) {
+    const mt = D.meetings.find(x => x.id === d('data-' + callAct));
+    if (!mt) return;
+    if (callAct === 'join-call' || callAct === 'start-call') return startCall(mt);
+    if (callAct === 'end-call') return endCall(mt);
+    if (callAct === 'edit-call') return callTimeForm(mt);
+    if (callAct === 'wa-call') return waInvites(mt);
+    if (callAct === 'cancel-call' && confirm(`Cancel "${mt.title}"? It is removed for everyone.`)) {
+      try { await s.remove('meetings', mt.id); } catch (err) { return toast('Could not cancel: ' + err.message); }
+      D.meetings = D.meetings.filter(x => x.id !== mt.id);
+      D.invites = D.invites.filter(x => x.meeting_id !== mt.id);
+      toast('Call cancelled');
+      return render();
+    }
+    return;
+  }
+  const sc = d('data-start-class');
+  if (sc) return startClass(sc);
   if (act === 'add-student') return studentForm();
   const es = d('data-edit-student');
   if (es) return studentForm(studentById(es));

@@ -1,17 +1,17 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612192108';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192108';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612192108';
-import { CONFIG } from '../config.js?v=202612192108';
-import { t, useLang, langSwitch } from '../lib/i18n.js?v=202612192108';
+import { store, isDemo } from '../lib/store.js?v=202612200107';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612200107';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612200107';
+import { CONFIG } from '../config.js?v=202612200107';
+import { t, useLang, langSwitch } from '../lib/i18n.js?v=202612200107';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612192108';
-import { scheduleReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612192108';
+} from '../lib/util.js?v=202612200107';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612200107';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612192108';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612200107';
 
 useLang();
 const root = $('#root');
@@ -48,6 +48,7 @@ async function init() {
 function remind() {
   const mine = S.batches.filter(b => b.active !== false && S.students.some(st => st.batch_id === b.id && st.status === 'active'));
   scheduleReminders(mine, { openMin: S.settings.checkin_open_min ?? 30, programName: CONFIG.programName, timeZone: CONFIG.timeZone });
+  scheduleCallReminders(S.meetings, { timeZone: CONFIG.timeZone });
 }
 
 function showAuth() {
@@ -61,7 +62,7 @@ async function loadData() {
   // One round of requests: the access rules already limit attendance, videos
   // and fees to this parent's children, so we need not wait for the child list.
   // (A slow phone on mobile data pays for every extra round trip.)
-  const [students, batches, announcements, settings, attendance, videos, fees] = await Promise.all([
+  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites] = await Promise.all([
     s.list('students', { parent_id: uidMe }, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
     s.list('announcements'),
@@ -69,7 +70,10 @@ async function loadData() {
     s.list('attendance', {}, { order: 'date' }),
     s.list('videos'),
     s.list('fees', {}, { order: 'month' }),
+    s.list('meetings', {}, { order: 'starts_at', asc: true }),
+    s.list('meeting_invites', {}, { order: null }),
   ]);
+  setMeetings(meetings, invites);
   S.students = students.filter(st => st.status !== 'left');
   S.batches = batches;
   S.settings = settings;
@@ -83,6 +87,64 @@ async function loadData() {
 }
 
 const child = () => S.students.find(st => st.id === S.childId);
+
+// ---------- video calls ----------
+
+const LIVE_MS = 4 * 3600e3;
+const isLive = m => m.status === 'live' && Date.parse(m.live_at || m.starts_at) > Date.now() - LIVE_MS;
+const isUpcoming = m => m.status === 'scheduled' && Date.parse(m.starts_at) + m.duration_min * 60000 > Date.now();
+const kidsIn = m => S.students.filter(st => S.invites.some(i => i.meeting_id === m.id && i.student_id === st.id) || (m.kind === 'batch' && m.batch_id && st.batch_id === m.batch_id));
+const callSig = () => JSON.stringify(S.meetings.map(m => [m.id, m.status, m.starts_at, m.title]));
+
+/** Keeps the call list; returns true when it changed. Buzzes when a call goes live while the app is open. */
+function setMeetings(meetings, invites) {
+  const before = S.meetings ? callSig() : null;
+  const wasLive = new Set((S.meetings || []).filter(isLive).map(m => m.id));
+  S.meetings = meetings.filter(m => m.status !== 'ended');
+  S.invites = invites;
+  if (before === null) return true;
+  if (S.meetings.some(m => isLive(m) && !wasLive.has(m.id))) navigator.vibrate?.([200, 100, 200]);
+  return before !== callSig();
+}
+
+let callFetch = null;
+function refreshCalls() {
+  return (callFetch ||= (async () => {
+    try {
+      const [meetings, invites] = await Promise.all([s.list('meetings', {}, { order: 'starts_at', asc: true }), s.list('meeting_invites', {}, { order: null })]);
+      if (!setMeetings(meetings, invites)) return;
+      remind();
+      if (S.tab === 'today' && !$('.modal-back') && !$('.celebrate')) render();
+    } catch { /* offline: keep what is shown */ } finally { callFetch = null; }
+  })());
+}
+
+function callCards() {
+  const live = S.meetings.filter(isLive);
+  const next = S.meetings.filter(isUpcoming).slice(0, 2);
+  const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
+  if (live.length) import('../lib/call.js?v=202612200107').then(c => c.preloadCall()).catch(() => {});
+  return live.map(m => `
+    <div class="card call-card">
+      <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
+      <h2 class="serif mid">${esc(m.title)}</h2>
+      ${names(m) ? `<div class="muted small">${t('call.forKids', { names: names(m) })}</div>` : ''}
+      <button class="call-join" data-act="join-call" data-meeting="${m.id}">${iconCam()}${t('call.joinNow')}</button>
+    </div>`).join('') + next.map(m => `
+    <div class="card call-next">
+      <div class="call-next-icon">${iconCam()}</div>
+      <div class="grow"><div class="muted small">${t('call.upcoming')}</div><b>${esc(m.title)}</b>
+        <div class="small">${fmtWhen(m.starts_at)} · ${t('minutes', { n: m.duration_min })}</div></div>
+    </div>`).join('');
+}
+
+async function joinCall(id) {
+  const m = S.meetings.find(x => x.id === id);
+  if (!m) return;
+  const { openCall } = await import('../lib/call.js?v=202612200107');
+  await openCall({ meeting: { ...m }, store: s, role: 'family' });
+  refreshCalls();
+}
 const batchOf = st => S.batches.find(b => b.id === st?.batch_id);
 
 // ---------- layout ----------
@@ -133,6 +195,7 @@ const views = {
     const ms = monthStats(st.id, S.month, S.attendance, S.videos, S.settings);
     const strk = streak(st.id, b, S.attendance);
     const nb = nextBadge(ms.videos, S.settings);
+    const batchCall = b && S.meetings.find(m => isLive(m) && m.kind === 'batch' && m.batch_id === b.id);
     const lastFb = S.videos.filter(v => v.student_id === st.id && v.status === 'reviewed').sort((a, c) => (c.reviewed_at || '').localeCompare(a.reviewed_at || ''))[0];
     const hour = Number(new Date().toLocaleString('en-GB', { timeZone: CONFIG.timeZone, hour: '2-digit', hourCycle: 'h23' }));
     const greet = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
@@ -151,7 +214,7 @@ const views = {
         <div class="row spread"><span class="pill solid">${t('today.classOn')}</span><span class="muted small">${fmtTime(b.start_time)} · ${t('minutes', { n: b.duration_min })}</span></div>
         <h2 class="serif mid">${esc(b.name)}</h2>
         ${done ? `<div class="checked">${t('today.checkedIn', { name: esc(st.name) })}</div>` : `<button class="checkin" data-act="checkin">${t('today.imHere')}</button>`}
-        ${b.mode === 'online' && b.meet_url ? `<a class="btn ghost wide" href="${esc(b.meet_url)}" target="_blank" rel="noopener">${t('today.join')}</a>` : b.location ? `<div class="muted small">${t('today.at', { place: esc(b.location) })}</div>` : ''}
+        ${batchCall ? `<button class="ghost wide" data-act="join-call" data-meeting="${batchCall.id}">${t('today.join')}</button>` : b.mode === 'online' && b.meet_url ? `<a class="btn ghost wide" href="${esc(b.meet_url)}" target="_blank" rel="noopener">${t('today.join')}</a>` : b.location ? `<div class="muted small">${t('today.at', { place: esc(b.location) })}</div>` : ''}
       </div>`;
     else {
       const nd = nextClassDate(b);
@@ -166,6 +229,7 @@ const views = {
     }
 
     return `
+      ${callCards()}
       ${childSwitcher()}
       <div class="hello"><div class="muted small">${greet}</div><h1 class="serif big">${esc(st.name)}</h1></div>
       ${classCard}
@@ -346,6 +410,7 @@ function bind() {
     if (act === 'checkin') return checkIn(tg.closest('button'));
     if (act === 'record') { const f = await openRecorder({ title: t('practice.whose', { name: child().name }) }); if (f) sendVideo(f); return; }
     if (act === 'signout') return signOut();
+    if (act === 'join-call') return joinCall(tg.closest('[data-meeting]').dataset.meeting);
     if (act === 'refresh') { await loadData(); render(); }
   });
   // Back in the app (phone unlocked, tab shown): fetch new feedback and re-check the class state.
@@ -357,6 +422,9 @@ function bind() {
   addEventListener('offline', showNet);
   addEventListener('online', showNet);
   showNet();
+  s.onMeetings(() => refreshCalls());
+  setInterval(() => { if (!document.hidden) refreshCalls(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCalls(); });
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
     if (document.hidden || $('.modal-back') || $('.rec') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
@@ -368,6 +436,8 @@ function bind() {
   // Android app: the back button closes a sheet, then goes to Today, then puts
   // the app in the background (not closed), so opening it again is instant.
   window.Capacitor?.Plugins?.App?.addListener('backButton', () => {
+    const call = document.querySelector('.call');
+    if (call) return call.back();
     const rec = document.querySelector('.rec');
     if (rec) return rec.close();
     const open = document.querySelector('.celebrate, .modal-back');
@@ -403,7 +473,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612192108')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612200107')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
@@ -443,7 +513,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612192108');
+      const { celebrate } = await import('../lib/dancer.js?v=202612200107');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -464,7 +534,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612192108').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612200107').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
