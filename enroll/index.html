@@ -7,7 +7,7 @@
   <title>Join Dawnce · Locker Tamizh</title>
   <meta name="description" content="Book a free trial of Dawnce, the early-morning online dance class by Locker Tamizh.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612191622">
+  <link rel="stylesheet" href="../styles/base.css?v=202612191626">
   <style>
     .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
     .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
@@ -19,6 +19,9 @@
     .slot:has(input:checked) { border-color: #fff; }
     .done { text-align: center; padding: 40px 0; }
     .done h1 { margin-bottom: 12px; }
+    .done-dancer { width: 100%; height: 240px; display: block; margin: -10px 0 10px; }
+    .steps { text-align: left; margin: 0 auto 26px; padding-left: 22px; max-width: 380px; color: var(--text); display: grid; gap: 10px; }
+    .steps li::marker { color: var(--muted); }
   </style>
 </head>
 <body>
@@ -42,7 +45,7 @@
   <script type="module">
     import { store } from '../lib/store.js';
     import { formData, $ } from '../lib/ui.js';
-    import { esc, fmtTime, fmtDays, waLink } from '../lib/util.js';
+    import { esc, fmtTime, fmtDays, waLink, cleanPhone } from '../lib/util.js';
     import { CONFIG } from '../config.js';
 
     const s = await store();
@@ -65,15 +68,22 @@
       f.preferred_batch = e.target.querySelector('[name=preferred_batch]:checked')?.value || '';
       if (f.website) return; // filled only by spam bots
       delete f.website;
-      if (!f.name || f.phone.replace(/\D/g, '').length < 10) return ($('#err').textContent = 'Please enter your name and a 10-digit WhatsApp number.');
+      if (!f.name) return ($('#err').textContent = 'Please enter your name.');
+      const phone = cleanPhone(f.phone);
+      if (!phone) return ($('#err').textContent = 'Please check the WhatsApp number: 10 digits, like 98765 43210.');
+      f.phone = phone;
       const btn = e.target.querySelector('[type=submit]');
       btn.disabled = true;
       try {
         await s.addLead({ ...f, source: src });
         const wa = waLink(settings.coach_whatsapp, `Hi Coach, I just booked a free ${CONFIG.programName} trial for ${f.child_name || 'my child'}. - ${f.name}`);
-        $('#root').innerHTML = `<div class="done"><h1>Thank you, ${esc(f.name.split(' ')[0])}!</h1>
-          <p class="lead">The coach will call you on ${esc(f.phone)} soon to fix the trial class.</p>
+        $('#root').innerHTML = `<div class="done"><canvas class="done-dancer" aria-hidden="true"></canvas>
+          <h1>Thank you, ${esc(f.name.split(' ')[0])}!</h1>
+          <p class="lead">${f.child_name ? esc(f.child_name) + "'s" : 'Your'} free trial is booked. Here is what happens next:</p>
+          <ol class="steps"><li>The coach calls you on <b>${esc(f.phone)}</b> to pick a day.</li><li>You get the class link on WhatsApp.</li><li>Your child dances at sunrise. Camera on, comfortable clothes.</li></ol>
           ${wa ? `<a class="btn" href="${esc(wa)}">Say hi on WhatsApp</a>` : ''}</div>`;
+        scrollTo(0, 0);
+        import('../lib/dancer.js').then(m => m.mountDancer($('.done-dancer'), { height: 0.9, base: 0.96 })).catch(() => {});
       } catch (err) {
         btn.disabled = false;
         $('#err').textContent = 'Could not send. Please try again. (' + err.message + ')';
