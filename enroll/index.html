@@ -7,7 +7,7 @@
   <title>Join Dawnce · Locker Tamizh</title>
   <meta name="description" content="Book a free trial of Dawnce, the early-morning online dance class by Locker Tamizh.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612191824">
+  <link rel="stylesheet" href="../styles/base.css?v=202612191828">
   <style>
     .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
     .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
@@ -54,7 +54,9 @@
     const src = given ? (NAMES[given.toLowerCase()] || given) : (document.referrer.includes('instagram') ? 'Instagram' : 'Website');
     let settings = {};
     try {
-      const [batches, st] = await Promise.all([s.list(s.demo ? 'batches' : 'public_batches', {}, { order: 'start_time', asc: true }), s.getSettings()]);
+      // Visitors may read only batch times and the coach's WhatsApp number.
+      const contact = s.demo ? s.getSettings() : s.list('public_contact', {}, { order: null }).then(r => r[0] || {});
+      const [batches, st] = await Promise.all([s.list(s.demo ? 'batches' : 'public_batches', {}, { order: 'start_time', asc: true }), contact.catch(() => ({}))]);
       settings = st;
       const open = batches.filter(b => b.active !== false);
       $('#slots').innerHTML = open.map((b, i) => `<label class="slot"><input type="radio" name="preferred_batch" value="${b.id}" ${i === 0 ? 'checked' : ''}>
