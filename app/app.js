@@ -1,15 +1,15 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612191730';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191730';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612191730';
-import { CONFIG } from '../config.js?v=202612191730';
+import { store, isDemo } from '../lib/store.js?v=202612191746';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191746';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612191746';
+import { CONFIG } from '../config.js?v=202612191746';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612191730';
+} from '../lib/util.js?v=202612191746';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612191730';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612191746';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -350,7 +350,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612191730')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612191746')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -362,6 +362,7 @@ async function sendVideo(file) {
   if (!/^video\//.test(file.type || 'video/')) return toast('Please pick a video.');
   const secs = await durationOf(file);
   if (secs > 180) return toast(`That video is ${Math.round(secs / 60)} minutes long. Please send a clip under 3 minutes.`);
+  if (file.size > CONFIG.maxVideoMB * 1048576 && (navigator.deviceMemory || 8) < 4) return toast(`That video is ${Math.round(file.size / 1048576)} MB, too big to send. Tap "Record now": videos recorded in the app are small.`);
   const url = URL.createObjectURL(file);
   const m = modal(`
     <h2>Send to coach</h2>
@@ -377,18 +378,18 @@ async function sendVideo(file) {
     try {
       // Large gallery videos are made smaller first (about 7 MB a minute), so uploads are quick on mobile data.
       file = await shrink(file, p => { btn.textContent = `Preparing ${Math.round(p * 100)}%`; });
-      if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(`the video is ${Math.round(file.size / 1048576)} MB; please send a shorter clip`);
+      if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(`the video is ${Math.round(file.size / 1048576)} MB. Use "Record now" in the app: its videos are small`);
       btn.textContent = 'Sending…';
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const path = `${st.id}/${today()}-${uid()}.${ext}`;
       await s.upload(file, path);
       const before = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
-      const row = await s.insert('videos', { student_id: st.id, storage_path: path, note: formData(e.target).note, status: 'submitted' });
+      const row = await s.insert('videos', { student_id: st.id, storage_path: path, size_bytes: file.size, note: formData(e.target).note, status: 'submitted' });
       S.videos.push(row);
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612191730');
+      const { celebrate } = await import('../lib/dancer.js?v=202612191746');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
@@ -403,11 +404,13 @@ async function playVideo(id) {
   const url = await s.mediaUrl(v.storage_path);
   modal(`
     <h2>${fmtWhen(v.created_at)}</h2>
-    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : '<div class="sample-clip"><canvas></canvas><span>Sample clip · demo</span></div>'}
+    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>`
+      : isDemo ? '<div class="sample-clip"><canvas></canvas><span>Sample clip · demo</span></div>'
+      : '<div class="empty">This video was cleared from storage after it was reviewed. The coach\'s stars and words are kept.</div>'}
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612191730').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612191746').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {

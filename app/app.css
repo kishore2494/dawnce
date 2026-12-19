@@ -91,3 +91,4 @@ table.mini tr:last-child td { border-bottom: 0; }
 .rec.on .rec-btn span { width: 30px; height: 30px; border-radius: 6px; }
 .rec-flip { justify-self: end; width: 48px; min-height: 48px; padding: 0; border-radius: 50%; background: #0008; color: #fff; border: 1px solid #fff4; font-size: 22px; }
 .rec.on .rec-flip { visibility: hidden; }
+.rec [hidden] { display: none !important; }

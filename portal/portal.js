@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612191730';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191730';
-import { DEMO_COACH } from '../lib/demo.js?v=202612191730';
-import { CONFIG } from '../config.js?v=202612191730';
+import { store, isDemo } from '../lib/store.js?v=202612191746';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191746';
+import { DEMO_COACH } from '../lib/demo.js?v=202612191746';
+import { CONFIG } from '../config.js?v=202612191746';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612191730';
+} from '../lib/util.js?v=202612191746';
 
 const root = $('#root');
 const D = {}; // all data
@@ -99,6 +99,7 @@ function render() {
         <main class="main">${pages[p]()}</main>
       </div>
     </div>`;
+  if (p === 'settings') showUsage();
 }
 
 // ================= pages =================
@@ -218,7 +219,7 @@ const pages = {
           <div class="row spread"><div class="who"><div class="avatar">${esc(initials(st?.name))}</div><div><b>${esc(st?.name || 'Unknown')}</b><small>${fmtWhen(v.created_at)} · ${esc(batchById(st?.batch_id)?.name || '')}</small></div></div>
             <span class="pill ${v.status === 'reviewed' ? 'ok' : 'warn'}">${v.status === 'reviewed' ? 'Reviewed' : 'New'}</span></div>
           ${v.note ? `<div class="muted small">“${esc(v.note)}”</div>` : ''}
-          <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : `<button class="small" data-sample="${v.id}">▶ Play sample</button>`}</div>
+          <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : isDemo ? `<button class="small" data-sample="${v.id}">▶ Play sample</button>` : '<span class="small">File cleared after review</span>'}</div>
           <div class="starpick">${[1, 2, 3].map(n => `<button data-star="${n}" class="${(v.stars || 0) >= n ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
           <textarea placeholder="Feedback for ${esc(firstName(st?.name))}" data-fb>${esc(v.feedback || '')}</textarea>
           <div class="chips">${chips.map(c => `<button data-chip="${esc(c)}">${esc(c)}</button>`).join('')}</div>
@@ -382,6 +383,9 @@ const pages = {
         <h3 style="margin-top:20px">Points</h3>
         <div class="grid2">${num('points_attendance', 'Per class attended')}${num('points_video', 'Per practice video')}</div>
         ${num('points_star', 'Per star from coach')}
+        <h3 style="margin-top:20px">Video storage</h3>
+        ${num('video_keep_days', 'Delete the file of a reviewed video after (days)')}
+        <div class="muted small" style="margin-top:-6px">Stars and feedback are kept. <span id="usage">Checking space…</span></div>
         <button type="submit">Save settings</button>
       </form>
       <div class="card" style="max-width:640px;margin-top:14px"><h3>Links to share</h3>
@@ -392,6 +396,17 @@ const pages = {
       ${isDemo ? `<div class="card" style="max-width:640px;margin-top:14px"><h3>Demo data</h3><p class="muted">Everything is stored in this browser only.</p><button class="danger" data-act="demo-reset">Reset demo data</button></div>` : ''}`;
   },
 };
+
+// Settings page: how full the video storage is (free plan: 1 GB; Pro: 100 GB).
+async function showUsage() {
+  const el = $('#usage');
+  if (!el) return;
+  try {
+    const u = await s.storageUsage();
+    const mb = u.bytes / 1048576;
+    el.textContent = `Now: ${u.files} video files, ${mb < 1024 ? Math.round(mb) + ' MB' : (mb / 1024).toFixed(1) + ' GB'}.`;
+  } catch { el.textContent = ''; }
+}
 
 function greeting() {
   const h = Number(new Date().toLocaleString('en-GB', { timeZone: CONFIG.timeZone, hour: '2-digit', hourCycle: 'h23' }));
@@ -449,7 +464,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612191730')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612191746')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
