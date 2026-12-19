@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612191615';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191615';
-import { DEMO_COACH } from '../lib/demo.js?v=202612191615';
-import { CONFIG } from '../config.js?v=202612191615';
+import { store, isDemo } from '../lib/store.js?v=202612191622';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191622';
+import { DEMO_COACH } from '../lib/demo.js?v=202612191622';
+import { CONFIG } from '../config.js?v=202612191622';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612191615';
+} from '../lib/util.js?v=202612191622';
 
 const root = $('#root');
 const D = {}; // all data
@@ -344,10 +344,10 @@ const pages = {
       ${D.batches.map(b => {
         const rows = leaderboard(D.students.filter(st => st.batch_id === b.id), m, D.attendance, D.videos, s8);
         return `<div class="card" style="margin-bottom:14px"><h3>${esc(b.name)}</h3>
-          <table class="t"><thead><tr><th>#</th><th>Student</th><th>Classes</th><th>Videos</th><th>Stars</th><th>Points</th><th>Badge</th></tr></thead><tbody>
+          <div class="scroll-x"><table class="t"><thead><tr><th>#</th><th>Student</th><th>Classes</th><th>Videos</th><th>Stars</th><th>Points</th><th>Badge</th></tr></thead><tbody>
           ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.student.name)}</b></td><td>${r.classes}</td><td>${r.videos}</td><td>${r.stars}</td><td><b>${r.points}</b></td>
             <td>${r.badge ? `<span class="pill"><span class="badge-dot" style="background:${r.badge.color}"></span>${r.badge.label}</span>` : '<span class="faint">-</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No students.</td></tr>'}
-          </tbody></table></div>`;
+          </tbody></table></div></div>`;
       }).join('')}`;
   },
 
@@ -446,9 +446,10 @@ async function onClick(e) {
   if (vf) { UI.vidFilter = vf; return render(); }
   const sample = d('data-sample');
   if (sample) {
-    $('#ph-' + sample).outerHTML = '<div class="sample-clip"><canvas></canvas><span>Sample clip · demo</span></div>';
-    const c = t.closest('.vcard')?.querySelector('.sample-clip canvas');
-    if (c) (await import('../lib/dancer.js?v=202612191615')).mountDancer(c, { height: 0.86, base: 0.95 });
+    const box = $('#ph-' + sample);
+    box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
+    const c = $('#sc-' + sample + ' canvas');
+    if (c) (await import('../lib/dancer.js?v=202612191622')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
