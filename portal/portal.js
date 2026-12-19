@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612191933';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191933';
-import { DEMO_COACH } from '../lib/demo.js?v=202612191933';
-import { CONFIG } from '../config.js?v=202612191933';
+import { store, isDemo } from '../lib/store.js?v=202612192039';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192039';
+import { DEMO_COACH } from '../lib/demo.js?v=202612192039';
+import { CONFIG } from '../config.js?v=202612192039';
 import {
-  esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
+  esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612191933';
+} from '../lib/util.js?v=202612192039';
 
 const root = $('#root');
 const D = {}; // all data
@@ -61,6 +61,7 @@ async function loadAll() {
     s.list('announcements'),
     s.getSettings(),
   ]);
+  setCheckinOpen(D.settings.checkin_open_min);
   if (!UI.attBatch) UI.attBatch = D.batches.find(b => runsOn(b, today()))?.id || D.batches[0]?.id || '';
 }
 
@@ -144,9 +145,14 @@ const pages = {
             const st8 = classState(b);
             return `<div class="card">
               <div class="row spread"><h3 style="margin:0">${esc(b.name)} · ${fmtTime(b.start_time)}</h3>
-                <span class="pill ${st8 === 'open' ? 'solid' : ''}">${st8 === 'open' ? '● Live now' : st8 === 'before' ? 'Later today' : 'Finished'}</span></div>
+                <span class="pill ${st8 === 'open' ? 'solid' : ''}">${isHomeDay(b) ? (st8 === 'before' ? 'Home workout today' : '● Home workout') : st8 === 'open' ? '● Live now' : st8 === 'before' ? 'Later today' : 'Finished'}</span></div>
               <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, t)).join('') || '<div class="muted">No students in this batch.</div>'}</div>
-              ${b.meet_url ? `<a class="btn ghost small" style="margin-top:10px" href="${esc(b.meet_url)}" target="_blank" rel="noopener">Open class link</a>` : ''}
+              <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+                ${b.meet_url && !isHomeDay(b) ? `<a class="btn ghost small" href="${esc(b.meet_url)}" target="_blank" rel="noopener">Open class link</a>` : ''}
+                <a class="btn ghost small" href="${esc('https://wa.me/?text=' + encodeURIComponent(isHomeDay(b)
+                  ? `Good morning! Today is a home workout day for ${b.name}. ${b.home_note || ''} When you finish, tap "We did it" in the ${CONFIG.programName} app.`.replace(/\s+/g, ' ')
+                  : `Good morning! ${b.name} starts at ${fmtTime(b.start_time)}. Open the ${CONFIG.programName} app and tap "I'm here" to check in.`))}" target="_blank" rel="noopener" title="Opens WhatsApp: pick the batch group">Send reminder on WhatsApp</a>
+              </div>
             </div>`;
           }).join('') : `<div class="card"><h3>No class today</h3><div class="muted">Next classes: ${D.batches.map(b => `${esc(b.name)} (${fmtDays(b.days)})`).join(', ') || 'add a batch first'}.</div></div>`}
           <div class="card"><h3>Attendance, last 14 days</h3>
@@ -219,6 +225,7 @@ const pages = {
           <div class="row spread"><div class="who"><div class="avatar">${esc(initials(st?.name))}</div><div><b>${esc(st?.name || 'Unknown')}</b><small>${fmtWhen(v.created_at)} · ${esc(batchById(st?.batch_id)?.name || '')}</small></div></div>
             <span class="pill ${v.status === 'reviewed' ? 'ok' : 'warn'}">${v.status === 'reviewed' ? 'Reviewed' : 'New'}</span></div>
           ${v.note ? `<div class="muted small">“${esc(v.note)}”</div>` : ''}
+          ${D.profiles.find(p => p.id === st?.parent_id)?.media_ok ? '<div class="small" style="color:var(--ok)">Parent allows sharing this clip in posts</div>' : '<div class="small faint">Private: not for posts</div>'}
           <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : isDemo ? `<button class="small" data-sample="${v.id}">▶ Play sample</button>` : '<span class="small">File cleared after review</span>'}</div>
           <div class="starpick">${[1, 2, 3].map(n => `<button data-star="${n}" class="${(v.stars || 0) >= n ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
           <textarea placeholder="Feedback for ${esc(firstName(st?.name))}" data-fb>${esc(v.feedback || '')}</textarea>
@@ -270,7 +277,7 @@ const pages = {
           <td><div class="who"><div class="avatar">${esc(initials(p.full_name))}</div><b>${esc(p.full_name || '(no name)')}</b></div></td>
           <td>${esc(p.email)}<div class="small"><a class="muted" href="${esc(waLink(p.phone))}" target="_blank" rel="noopener">${esc(p.phone || '')}</a></div></td>
           <td>${kids.length ? kids.map(k => esc(k.name)).join(', ') : '<span class="pill warn">Waiting: add child</span>'}</td>
-          <td>${fmtDate(p.created_at)}</td>
+          <td>${fmtDate(p.created_at)}<div class="small ${p.consent_at ? 'muted' : 'faint'}">${p.consent_at ? 'Agreed to video review' : 'No consent recorded'}${p.media_ok ? ' · clips OK for posts' : ''}</div></td>
           <td><div class="acts"><button class="small ${kids.length ? 'ghost' : ''}" data-add-child="${p.id}">+ Add child</button></div></td></tr>`).join('') || '<tr><td colspan="5" class="empty">No parent accounts yet. Share the app link with parents.</td></tr>'}</tbody></table></div>`;
   },
 
@@ -282,7 +289,8 @@ const pages = {
         return `<div class="card batch-card stack">
           <div class="row spread"><h3>${esc(b.name)}</h3><span class="pill ${b.active === false ? '' : 'ok'}">${b.active === false ? 'Stopped' : 'Running'}</span></div>
           <div class="muted">${esc(b.level || '')}</div>
-          <div><b>${fmtDays(b.days)}</b><div class="muted">${fmtTime(b.start_time)} · ${b.duration_min} min · ${b.mode === 'online' ? 'Online' : esc(b.location || 'In studio')}</div></div>
+          <div><b>${fmtDays(b.days)}</b><div class="muted">${fmtTime(b.start_time)} · ${b.duration_min} min · ${b.mode === 'online' ? 'Online' : esc(b.location || 'In studio')}</div>
+            ${b.home_days?.length ? `<div class="small muted">Home workout: ${b.home_days.map(d => DAY_NAMES[d]).join(', ')}</div>` : ''}</div>
           <div class="row spread"><span>${n} student${n === 1 ? '' : 's'}</span><button class="ghost small" data-edit-batch="${b.id}">Edit</button></div>
         </div>`;
       }).join('') || '<div class="card empty">No batches yet.</div>'}</div>`;
@@ -312,7 +320,7 @@ const pages = {
         <tbody>${list.map(l => `<tr data-lead="${l.id}">
           <td><b>${esc(l.name)}</b> ${dupNote(l)}<div class="small">${l.phone ? `<a class="muted" href="${esc(waLink(l.phone, `Hi ${firstName(l.name)}, this is Coach Tamizh from ${CONFIG.programName}. Thanks for your interest!`))}" target="_blank" rel="noopener">WhatsApp ${esc(l.phone)}</a> · <a class="muted" href="tel:${esc(l.phone)}">Call</a>` : esc(l.email || '')}</div>
             <div class="small faint">${fmtWhen(l.created_at)}</div></td>
-          <td>${esc(l.child_name || '')}${l.child_age ? `<div class="small muted">${l.child_age} yrs</div>` : ''}</td>
+          <td>${esc(l.child_name || '')}${l.child_age ? `<div class="small muted">${l.child_age} yrs</div>` : ''}${l.age_group ? `<div class="small muted">${esc(l.age_group)}</div>` : ''}</td>
           <td>${esc(batchById(l.preferred_batch)?.name || l.preferred_batch || '')}</td>
           <td>${esc(l.source || '')}${l.message ? `<div class="small muted">“${esc(l.message)}”</div>` : ''}</td>
           <td><select data-lead-status>${STAT.map(([v, t]) => `<option value="${v}" ${l.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
@@ -394,6 +402,8 @@ const pages = {
         <h3 style="margin-top:20px">Points</h3>
         <div class="grid2">${num('points_attendance', 'Per class attended')}${num('points_video', 'Per practice video')}</div>
         ${num('points_star', 'Per star from coach')}
+        <h3 style="margin-top:20px">Check-in</h3>
+        ${num('checkin_open_min', 'Check-in opens this many minutes before class')}
         <h3 style="margin-top:20px">Video storage</h3>
         ${num('video_keep_days', 'Delete the file of a reviewed video after (days)')}
         <div class="muted small" style="margin-top:-6px">Stars and feedback are kept. <span id="usage">Checking space…</span></div>
@@ -475,7 +485,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612191933')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612192039')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -580,6 +590,7 @@ root.addEventListener('submit', async e => {
     const f = formData(e.target);
     await s.saveSettings(f);
     D.settings = await s.getSettings();
+    setCheckinOpen(D.settings.checkin_open_min);
     toast('Settings saved');
     render();
   }
@@ -637,8 +648,10 @@ function batchForm(b = {}) {
       <div class="grid2"><div><label>Name</label><input name="name" required value="${esc(b.name || '')}" placeholder="Dawnce Kids"></div>
         <div><label>Level / ages</label><input name="level" value="${esc(b.level || '')}" placeholder="Ages 5-8"></div></div>
       <div><label>Days</label><div class="days-pick">${DAY_NAMES.map((n, i) => `<label><input type="checkbox" name="days" data-group data-num value="${i}" ${(b.days || [1, 2, 3, 4, 5]).includes(i) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>
+      <div><label>Home workout days (no live class; check-in stays open all day)</label><div class="days-pick">${DAY_NAMES.map((n, i) => `<label><input type="checkbox" name="home_days" data-group data-num value="${i}" ${(b.home_days || []).includes(i) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>
+      <div><label>What to do on a home workout day</label><input name="home_note" value="${esc(b.home_note || '')}" placeholder="10-minute warm-up, then Monday's routine twice"></div>
       <div class="grid2"><div><label>Start time</label><input type="time" name="start_time" required value="${esc(b.start_time || '06:00')}"></div>
-        <div><label>Length (minutes)</label><input type="number" name="duration_min" data-num min="10" max="240" value="${esc(b.duration_min || 45)}"></div></div>
+        <div><label>Length (minutes)</label><input type="number" name="duration_min" data-num min="10" max="240" value="${esc(b.duration_min || 30)}"></div></div>
       <div class="grid2"><div><label>Where</label><select name="mode"><option value="online" ${b.mode !== 'offline' ? 'selected' : ''}>Online</option><option value="offline" ${b.mode === 'offline' ? 'selected' : ''}>In studio</option></select></div>
         <div><label>Studio address (in studio)</label><input name="location" value="${esc(b.location || '')}"></div></div>
       <div><label>Class link (Google Meet or Zoom)</label><input name="meet_url" type="url" value="${esc(b.meet_url || '')}" placeholder="https://meet.google.com/…"></div>
@@ -651,6 +664,8 @@ function batchForm(b = {}) {
     const f = formData(form);
     if (!f.days?.length) return toast('Pick at least one day.');
     f.days.sort();
+    f.home_days = (f.home_days || []).filter(d => f.days.includes(d)).sort(); // a home day must be a class day
+    f.home_note = f.home_note || null;
     try {
       if (editing) Object.assign(b, await s.update('batches', b.id, f));
       else D.batches.push(await s.insert('batches', f));

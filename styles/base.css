@@ -110,3 +110,6 @@ textarea { min-height: 84px; resize: vertical; }
 .celebrate-title { font-family: var(--serif); font-size: clamp(44px, 12vw, 84px); line-height: .95; }
 .celebrate-sub { color: var(--muted); margin-top: 10px; font-size: 16px; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+/* Tick box with a sentence next to it (consent at sign-up). */
+.tick { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.4; color: var(--muted); text-align: left; cursor: pointer; }
+.tick input { width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; flex: none; accent-color: #fff; }

@@ -1,15 +1,16 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612191933';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191933';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612191933';
-import { CONFIG } from '../config.js?v=202612191933';
+import { store, isDemo } from '../lib/store.js?v=202612192039';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192039';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612192039';
+import { CONFIG } from '../config.js?v=202612192039';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
-  fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612191933';
+  fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
+} from '../lib/util.js?v=202612192039';
+import { scheduleReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612192039';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612191933';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612192039';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -37,6 +38,13 @@ async function init() {
   await loadData();
   render();
   bind();
+  remind();
+}
+
+// Phone reminders for this family's batches (Android app only).
+function remind() {
+  const mine = S.batches.filter(b => b.active !== false && S.students.some(st => st.batch_id === b.id && st.status === 'active'));
+  scheduleReminders(mine, { openMin: S.settings.checkin_open_min ?? 30, programName: CONFIG.programName, timeZone: CONFIG.timeZone });
 }
 
 function showAuth() {
@@ -62,6 +70,7 @@ async function loadData() {
   S.students = students.filter(st => st.status !== 'left');
   S.batches = batches;
   S.settings = settings;
+  setCheckinOpen(settings.checkin_open_min);
   const ids = new Set(S.students.map(st => st.id));
   [S.attendance, S.videos, S.fees] = [attendance, videos, fees].map(rows => rows.filter(r => ids.has(r.student_id)));
   const saved = localStorage.getItem('dawnce-child');
@@ -127,6 +136,13 @@ const views = {
 
     let classCard;
     if (!b) classCard = `<div class="card"><p class="muted">No batch yet. The coach will add ${esc(st.name)} to one.</p></div>`;
+    else if (state === 'open' && isHomeDay(b, t)) classCard = `
+      <div class="card class-card live">
+        <div class="row spread"><span class="pill solid">● Home workout today</span><span class="muted small">No live class</span></div>
+        <h2 class="serif mid">${esc(b.name)}</h2>
+        <p>${esc(b.home_note || 'Do the routine from the last class at home, then tap the button.')}</p>
+        ${done ? `<div class="checked">✓ ${esc(st.name)} did today's workout</div>` : `<button class="checkin" data-act="checkin">We did it</button>`}
+      </div>`;
     else if (state === 'open') classCard = `
       <div class="card class-card live">
         <div class="row spread"><span class="pill solid">● Class is on</span><span class="muted small">${fmtTime(b.start_time)} · ${b.duration_min} min</span></div>
@@ -142,7 +158,7 @@ const views = {
         <div class="row spread"><span class="pill">${state === 'after' && done ? '✓ Attended today' : 'Next class'}</span><span class="muted small">${esc(b.mode === 'online' ? 'Online' : 'In studio')}</span></div>
         <h2 class="serif mid">${when ? esc(when) : 'No class scheduled'}</h2>
         ${nd === t && state === 'before' ? `<div class="countdown">Starts in ${untilText(toMinutes(b.start_time) - nowMinutes())}</div>` : ''}
-        ${nd ? `<div class="muted">${fmtTime(b.start_time)} · ${esc(b.name)}</div><div class="small faint" style="margin-top:6px">Check-in opens 15 minutes before class.</div>` : ''}
+        ${nd ? `<div class="muted">${fmtTime(b.start_time)} · ${esc(b.name)}${isHomeDay(b, nd) ? ' · home workout' : ''}</div><div class="small faint" style="margin-top:6px">Check-in opens ${checkinOpenMin()} minutes before class.</div>` : ''}
       </div>`;
     }
 
@@ -256,7 +272,15 @@ const views = {
       <div class="card">${S.fees.length ? `<table class="mini"><tbody>${[...S.fees].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 12).map(f => `
         <tr><td>${fmtMonth(f.month)}</td><td>${esc(S.students.find(st => st.id === f.student_id)?.name || '')}</td><td>${money(f.amount)}</td>
         <td><span class="pill ${f.status === 'paid' ? 'ok' : 'warn'}">${f.status === 'paid' ? 'Paid' : 'Due'}</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No fees recorded yet.</div>'}</div>
+      <h3 class="section">Privacy</h3>
+      <div class="card stack">
+        <div class="small muted">${p.consent_at ? `You agreed on ${fmtDate(p.consent_at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' })} that the coach sees your child's practice videos and attendance, only to teach.` : 'The coach sees the practice videos you send and the attendance, only to teach and give feedback.'}</div>
+        <label class="tick"><input type="checkbox" data-media ${p.media_ok ? 'checked' : ''}> <span>Locker Tamizh may share my child's clips in its posts.</span></label>
+      </div>
+      ${remindersSupported() ? `<h3 class="section">Reminders</h3>
+      <div class="card"><label class="tick"><input type="checkbox" data-remind ${remindersOn() ? 'checked' : ''}> <span>Remind me on this phone when check-in opens (${S.settings.checkin_open_min ?? 30} minutes before class).</span></label></div>` : ''}
       <div class="stack" style="margin-top:20px">
+        <a class="btn ghost wide" href="${esc('https://wa.me/?text=' + encodeURIComponent(`My child dances every morning with ${CONFIG.programName} by ${CONFIG.brandName}. Book a trial class here: ${new URL('../enroll/?src=friend', location.href).href}`))}" target="_blank" rel="noopener">Invite a friend</a>
         ${wa ? `<a class="btn ghost wide" href="${esc(wa)}" target="_blank" rel="noopener">Message the coach</a>` : ''}
         <button class="ghost wide" data-act="signout">Sign out</button>
       </div>
@@ -348,7 +372,14 @@ function bind() {
     const app = window.Capacitor.Plugins.App;
     (app.minimizeApp ? app.minimizeApp() : app.exitApp());
   });
-  root.addEventListener('change', e => {
+  root.addEventListener('change', async e => {
+    if (e.target.matches('[data-remind]')) { setReminders(e.target.checked); remind(); toast(e.target.checked ? 'Reminders on' : 'Reminders off'); return; }
+    if (e.target.matches('[data-media]')) {
+      const on = e.target.checked;
+      try { S.session.profile = { ...S.session.profile, ...(await s.update('profiles', S.session.user.id, { media_ok: on })) }; toast(on ? 'Thank you. Noted.' : 'Noted: clips stay private.'); }
+      catch (err) { e.target.checked = !on; toast('Could not save: ' + err.message); }
+      return;
+    }
     if (e.target.matches('[data-pick]')) {
       S.picking = 0;
       if (e.target.files[0]) { sendVideo(e.target.files[0]); e.target.value = ''; }
@@ -359,7 +390,7 @@ function bind() {
 async function checkIn(btn) {
   const st = child();
   const b = batchOf(st);
-  if (classState(b) !== 'open') return toast('Check-in is open only around class time.');
+  if (classState(b) !== 'open') return toast(`Check-in opens ${checkinOpenMin()} minutes before class.`);
   btn.disabled = true;
   try {
     const row = await s.insert('attendance', {
@@ -368,7 +399,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612191933')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612192039')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -408,7 +439,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612191933');
+      const { celebrate } = await import('../lib/dancer.js?v=202612192039');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
@@ -429,7 +460,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612191933').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612192039').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
