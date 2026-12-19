@@ -1,13 +1,13 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612180348';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180348';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612180348';
-import { CONFIG } from '../config.js?v=202612180348';
+import { store, isDemo } from '../lib/store.js?v=202612191615';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191615';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612191615';
+import { CONFIG } from '../config.js?v=202612191615';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
-  fmtWhen, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
-} from '../lib/util.js?v=202612180348';
+  fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid,
+} from '../lib/util.js?v=202612191615';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -239,7 +239,7 @@ const views = {
         return `<div class="card row">
           <div class="avatar">${esc(initials(st.name))}</div>
           <div class="grow"><b>${esc(st.name)}</b>${st.age ? `<span class="muted"> · ${st.age} yrs</span>` : ''}
-            <div class="muted small">${b ? `${esc(b.name)} · ${b.days.map(d => DAY_NAMES[d]).join(' ')} · ${fmtTime(b.start_time)}` : 'No batch yet'}</div></div>
+            <div class="muted small">${b ? `${esc(b.name)} · ${fmtDays(b.days)} · ${fmtTime(b.start_time)}` : 'No batch yet'}</div></div>
           ${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status === 'paid' ? 'Paid' : 'Fee due ' + money(fee.amount)}</span>` : ''}
         </div>`;
       }).join('')}
@@ -344,7 +344,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612180348')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612191615')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -358,7 +358,7 @@ function sendVideo(file) {
   const url = URL.createObjectURL(file);
   const m = modal(`
     <h2>Send to coach</h2>
-    <video src="${url}" controls playsinline class="preview"></video>
+    <video src="${url}#t=0.1" controls playsinline preload="auto" class="preview"></video>
     <form id="vform" class="stack" style="margin-top:14px">
       <div><label for="v-note">What did ${esc(st.name)} practise? (optional)</label><input id="v-note" name="note" maxlength="140" placeholder="Wrist rolls, points, full routine…"></div>
       <div class="row"><button type="button" class="ghost grow" data-close>Cancel</button><button type="submit" class="grow">Send</button></div>
@@ -377,7 +377,7 @@ function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612180348');
+      const { celebrate } = await import('../lib/dancer.js?v=202612191615');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
@@ -392,9 +392,11 @@ async function playVideo(id) {
   const url = await s.mediaUrl(v.storage_path);
   modal(`
     <h2>${fmtWhen(v.created_at)}</h2>
-    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : '<div class="empty">This sample video has no file (demo data).</div>'}
+    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : '<div class="sample-clip"><canvas></canvas><span>Sample clip · demo</span></div>'}
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
+  const c = document.querySelector('.modal .sample-clip canvas');
+  if (c) import('../lib/dancer.js?v=202612191615').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {

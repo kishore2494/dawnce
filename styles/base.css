@@ -1,6 +1,6 @@
 /* Dawnce base styles: black and white, as in the Locker Tamizh brand. */
-@font-face { font-family: Instrument; src: url(../assets/fonts/InstrumentSerif-Italic.ttf); font-display: swap; }
-@font-face { font-family: Archivo; src: url(../assets/fonts/Archivo.ttf); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Instrument; src: url(../assets/fonts/instrument-serif-italic.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Archivo; src: url(../assets/fonts/archivo.woff2) format('woff2'); font-weight: 400 800; font-display: swap; }
 
 :root {
   --bg: #000;
@@ -69,8 +69,12 @@ textarea { min-height: 84px; resize: vertical; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
 .badge-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
 
-.demo-bar { background: #fff; color: #000; font-size: 12px; font-weight: 600; text-align: center; padding: 0 10px; height: 32px; display: flex; align-items: center; justify-content: center; position: sticky; top: 0; z-index: 25; }
-.demo-bar button { min-height: 0; padding: 2px 8px; font-size: 12px; margin-left: 8px; background: #000; color: #fff; border-color: #000; }
+.demo-bar { background: #161616; color: #cfcfcf; border-bottom: 1px solid #2a2a2a; font-size: 12px; font-weight: 600; white-space: nowrap; padding: var(--sat) 10px 0; height: calc(34px + var(--sat)); display: flex; align-items: center; justify-content: center; gap: 10px; position: sticky; top: 0; z-index: 25; }
+.demo-bar button { min-height: 0; padding: 3px 10px; font-size: 12px; background: #fff; color: #000; border-color: #fff; }
+/* Sample clip in demo mode: the shadow dancer stands in for a child's practice video. */
+.sample-clip { position: relative; width: 100%; aspect-ratio: 3 / 4; max-height: 360px; background: radial-gradient(circle at 50% 40%, #1d1d1d, #000 70%); border-radius: 10px; overflow: hidden; }
+.sample-clip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sample-clip span { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: #888; }
 
 /* toast and modal */
 #toast { position: fixed; left: 50%; bottom: calc(90px + var(--sab)); transform: translateX(-50%) translateY(20px); background: #fff; color: #000; padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; opacity: 0; pointer-events: none; transition: .2s; z-index: 50; max-width: 90vw; text-align: center; }

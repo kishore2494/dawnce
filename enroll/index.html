@@ -7,7 +7,7 @@
   <title>Join Dawnce · Locker Tamizh</title>
   <meta name="description" content="Book a free trial of Dawnce, the early-morning online dance class by Locker Tamizh.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612180348">
+  <link rel="stylesheet" href="../styles/base.css?v=202612191615">
   <style>
     .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
     .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
@@ -42,7 +42,7 @@
   <script type="module">
     import { store } from '../lib/store.js';
     import { formData, $ } from '../lib/ui.js';
-    import { esc, fmtTime, DAY_NAMES, waLink } from '../lib/util.js';
+    import { esc, fmtTime, fmtDays, waLink } from '../lib/util.js';
     import { CONFIG } from '../config.js';
 
     const s = await store();
@@ -53,7 +53,7 @@
       settings = st;
       const open = batches.filter(b => b.active !== false);
       $('#slots').innerHTML = open.map((b, i) => `<label class="slot"><input type="radio" name="preferred_batch" value="${b.id}" ${i === 0 ? 'checked' : ''}>
-        <span><b>${esc(b.name)}</b>${b.level ? ` · ${esc(b.level)}` : ''}<br><span class="muted small">${b.days.map(d => DAY_NAMES[d]).join(' ')} · ${fmtTime(b.start_time)} · ${b.mode === 'online' ? 'Online' : 'In studio'}</span></span></label>`).join('')
+        <span><b>${esc(b.name)}</b>${b.level ? ` · ${esc(b.level)}` : ''}<br><span class="muted small">${fmtDays(b.days)} · ${fmtTime(b.start_time)} · ${b.mode === 'online' ? 'Online' : 'In studio'}</span></span></label>`).join('')
         + `<label class="slot"><input type="radio" name="preferred_batch" value="" ${open.length ? '' : 'checked'}><span>Not sure yet</span></label>`;
     } catch {
       $('#slots').innerHTML = '<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>Any batch</span></label>';

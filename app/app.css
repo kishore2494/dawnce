@@ -3,6 +3,7 @@ body { overscroll-behavior-y: none; }
 .screen { max-width: 560px; margin: 0 auto; padding: calc(16px + var(--sat)) 16px calc(96px + var(--sab)); }
 .screen > .card + .card, .screen > .card + .stats, .screen > .stats + .card { margin-top: 12px; }
 .screen > .card { margin-top: 12px; }
+body:has(.demo-bar) .screen { padding-top: 12px; }
 .hello { margin: 10px 2px 14px; }
 .big { font-size: 46px; line-height: 1; }
 .mid { font-size: 30px; line-height: 1.05; margin: 8px 0 4px; }

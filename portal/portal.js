@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612180348';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612180348';
-import { DEMO_COACH } from '../lib/demo.js?v=202612180348';
-import { CONFIG } from '../config.js?v=202612180348';
+import { store, isDemo } from '../lib/store.js?v=202612191615';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612191615';
+import { DEMO_COACH } from '../lib/demo.js?v=202612191615';
+import { CONFIG } from '../config.js?v=202612191615';
 import {
-  esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, DAY_NAMES,
+  esc, today, monthOf, addDays, daysInMonth, runsOn, classState, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612180348';
+} from '../lib/util.js?v=202612191615';
 
 const root = $('#root');
 const D = {}; // all data
@@ -147,7 +147,7 @@ const pages = {
               <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, t)).join('') || '<div class="muted">No students in this batch.</div>'}</div>
               ${b.meet_url ? `<a class="btn ghost small" style="margin-top:10px" href="${esc(b.meet_url)}" target="_blank" rel="noopener">Open class link</a>` : ''}
             </div>`;
-          }).join('') : `<div class="card"><h3>No class today</h3><div class="muted">Next classes: ${D.batches.map(b => `${esc(b.name)} (${b.days.map(d => DAY_NAMES[d]).join(' ')})`).join(', ') || 'add a batch first'}.</div></div>`}
+          }).join('') : `<div class="card"><h3>No class today</h3><div class="muted">Next classes: ${D.batches.map(b => `${esc(b.name)} (${fmtDays(b.days)})`).join(', ') || 'add a batch first'}.</div></div>`}
           <div class="card"><h3>Attendance, last 14 days</h3>
             <div class="bars">${days.map(d => `<div class="${d.exp ? '' : 'zero'}" style="height:${d.exp ? Math.max(3, d.pct) : 2}%" title="${fmtDate(d.date)}: ${d.exp ? d.pct + '%' : 'no class'}"></div>`).join('')}</div>
             <div class="bars-x">${days.map(d => `<span>${Number(d.date.slice(8))}</span>`).join('')}</div>
@@ -218,7 +218,7 @@ const pages = {
           <div class="row spread"><div class="who"><div class="avatar">${esc(initials(st?.name))}</div><div><b>${esc(st?.name || 'Unknown')}</b><small>${fmtWhen(v.created_at)} · ${esc(batchById(st?.batch_id)?.name || '')}</small></div></div>
             <span class="pill ${v.status === 'reviewed' ? 'ok' : 'warn'}">${v.status === 'reviewed' ? 'Reviewed' : 'New'}</span></div>
           ${v.note ? `<div class="muted small">“${esc(v.note)}”</div>` : ''}
-          <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : '<span class="small">Sample entry: no video file</span>'}</div>
+          <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : `<button class="small" data-sample="${v.id}">▶ Play sample</button>`}</div>
           <div class="starpick">${[1, 2, 3].map(n => `<button data-star="${n}" class="${(v.stars || 0) >= n ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
           <textarea placeholder="Feedback for ${esc(firstName(st?.name))}" data-fb>${esc(v.feedback || '')}</textarea>
           <div class="chips">${chips.map(c => `<button data-chip="${esc(c)}">${esc(c)}</button>`).join('')}</div>
@@ -281,7 +281,7 @@ const pages = {
         return `<div class="card batch-card stack">
           <div class="row spread"><h3>${esc(b.name)}</h3><span class="pill ${b.active === false ? '' : 'ok'}">${b.active === false ? 'Stopped' : 'Running'}</span></div>
           <div class="muted">${esc(b.level || '')}</div>
-          <div><b>${b.days.map(d => DAY_NAMES[d]).join(' · ')}</b><div class="muted">${fmtTime(b.start_time)} · ${b.duration_min} min · ${b.mode === 'online' ? 'Online' : esc(b.location || 'In studio')}</div></div>
+          <div><b>${fmtDays(b.days)}</b><div class="muted">${fmtTime(b.start_time)} · ${b.duration_min} min · ${b.mode === 'online' ? 'Online' : esc(b.location || 'In studio')}</div></div>
           <div class="row spread"><span>${n} student${n === 1 ? '' : 's'}</span><button class="ghost small" data-edit-batch="${b.id}">Edit</button></div>
         </div>`;
       }).join('') || '<div class="card empty">No batches yet.</div>'}</div>`;
@@ -444,6 +444,13 @@ async function onClick(e) {
 
   const vf = d('data-vf');
   if (vf) { UI.vidFilter = vf; return render(); }
+  const sample = d('data-sample');
+  if (sample) {
+    $('#ph-' + sample).outerHTML = '<div class="sample-clip"><canvas></canvas><span>Sample clip · demo</span></div>';
+    const c = t.closest('.vcard')?.querySelector('.sample-clip canvas');
+    if (c) (await import('../lib/dancer.js?v=202612191615')).mountDancer(c, { height: 0.86, base: 0.95 });
+    return;
+  }
   const load = d('data-load');
   if (load) {
     const v = D.videos.find(x => x.id === load);
