@@ -1,5 +1,7 @@
 /* Mobile app layout: one column, tab bar at the bottom. */
 body { overscroll-behavior-y: none; }
+/* Solid band behind the Android status bar, so scrolled cards do not run under the clock. Height is 0 in a browser. */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--sat); background: var(--bg); z-index: 40; pointer-events: none; }
 .screen { max-width: 560px; margin: 0 auto; padding: calc(16px + var(--sat)) 16px calc(96px + var(--sab)); }
 .screen > .card + .card, .screen > .card + .stats, .screen > .stats + .card { margin-top: 12px; }
 .screen > .card { margin-top: 12px; }
