@@ -7,7 +7,7 @@
   <title>Join Dawnce · Locker Tamizh</title>
   <meta name="description" content="Book a trial class of Dawnce, the early-morning online dance class by Locker Tamizh.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612192047">
+  <link rel="stylesheet" href="../styles/base.css?v=202612192108">
   <style>
     details.more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
     .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
@@ -23,30 +23,36 @@
     .done-dancer { width: 100%; height: 240px; display: block; margin: -10px 0 10px; }
     .steps { text-align: left; margin: 0 auto 26px; padding-left: 22px; max-width: 380px; color: var(--text); display: grid; gap: 10px; }
     .steps li::marker { color: var(--muted); }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 26px; }
+    .top .logo { margin-bottom: 0; }
+    .lang-switch { background: transparent; color: var(--text); border-color: var(--line); min-height: 36px; padding: 6px 14px; font-size: 14px; white-space: nowrap; }
+    :lang(ta) .wrap h1 { font-size: 40px; line-height: 1.15; }
   </style>
 </head>
 <body>
   <div class="wrap" id="root">
-    <img class="logo" src="../assets/lt-website-header-white.svg" alt="Locker Tamizh">
-    <h1>Start your mornings dancing</h1>
-    <p class="lead">Dawnce is a live online dance class at sunrise. Leave your details and the coach will call you to set up a trial class.</p>
+    <div class="top"><img class="logo" src="../assets/lt-website-header-white.svg" alt="Locker Tamizh">
+      <button type="button" class="lang-switch" data-lang-switch>தமிழ் / English</button></div>
+    <h1 data-i18n="enroll.h1">Start your mornings dancing</h1>
+    <p class="lead" data-i18n="enroll.lead">Dawnce is a live online dance class at sunrise. Leave your details and the coach will call you to set up a trial class.</p>
     <form id="f" class="card stack" method="post" action="#" onsubmit="return false" novalidate>
-      <div class="grid2"><div><label for="name">Parent's name</label><input id="name" name="name" autocomplete="name" required></div>
-        <div><label for="phone">WhatsApp number</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required></div></div>
-      <div class="grid2"><div><label for="child">Who will dance? (name)</label><input id="child" name="child_name"></div>
-        <div><label for="age">Age group</label><select id="age" name="age_group"><option value="">Choose</option><option>5 to 8</option><option>9 to 12</option><option>13 to 17</option><option>Adult (18+)</option></select></div></div>
-      <div><label>Preferred batch</label><div class="slots" id="slots"><div class="muted small">Loading batches…</div></div></div>
-      <details class="more"><summary>More (optional)</summary><div class="stack" style="margin-top:10px">
-        <div><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email"></div>
-        <div><label for="msg">Anything we should know?</label><textarea id="msg" name="message" maxlength="500"></textarea></div></div></details>
+      <div class="grid2"><div><label for="name" data-i18n="parentName">Parent's name</label><input id="name" name="name" autocomplete="name" required></div>
+        <div><label for="phone" data-i18n="waNumber">WhatsApp number</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required></div></div>
+      <div class="grid2"><div><label for="child" data-i18n="enroll.child">Who will dance? (name)</label><input id="child" name="child_name"></div>
+        <div><label for="age" data-i18n="enroll.age">Age group</label><select id="age" name="age_group"><option value="" data-i18n="enroll.choose">Choose</option><option value="5 to 8" data-i18n="enroll.age1">5 to 8</option><option value="9 to 12" data-i18n="enroll.age2">9 to 12</option><option value="13 to 17" data-i18n="enroll.age3">13 to 17</option><option value="Adult (18+)" data-i18n="enroll.age4">Adult (18+)</option></select></div></div>
+      <div><label data-i18n="enroll.batch">Preferred batch</label><div class="slots" id="slots"><div class="muted small" data-i18n="enroll.loadingBatches">Loading batches…</div></div></div>
+      <details class="more"><summary data-i18n="enroll.more">More (optional)</summary><div class="stack" style="margin-top:10px">
+        <div><label for="email" data-i18n="email">Email</label><input id="email" name="email" type="email" autocomplete="email"></div>
+        <div><label for="msg" data-i18n="enroll.msg">Anything we should know?</label><textarea id="msg" name="message" maxlength="500"></textarea></div></div></details>
       <input name="website" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
       <div class="err" id="err"></div>
-      <button type="submit">Book a trial class</button>
+      <button type="submit" data-i18n="enroll.submit">Book a trial class</button>
     </form>
   </div>
   <script>
     // If the page script cannot run, say so instead of failing silently.
-    setTimeout(function () { if (!window.enrollReady) { var e = document.getElementById('err'); if (e) e.textContent = 'This form did not load properly. Please refresh the page.'; } }, 8000);
+    setTimeout(function () { if (!window.enrollReady) { var e = document.getElementById('err'); if (e) var ta = false; try { var l = localStorage.getItem('dawnce-lang'); ta = l ? l === 'ta' : /^ta\b/i.test(navigator.language || ''); } catch (x) {}
+      e.textContent = ta ? 'இந்த form சரியா லோட் ஆகல. பேஜை ரெஃப்ரெஷ் பண்ணுங்க.' : 'This form did not load properly. Please refresh the page.'; } }, 8000);
   </script>
   <script type="module">
     window.enrollReady = true;
@@ -54,6 +60,13 @@
     import { formData, $ } from '../lib/ui.js';
     import { esc, fmtTime, fmtDays, waLink, cleanPhone } from '../lib/util.js';
     import { CONFIG } from '../config.js';
+    import { t, lang, useLang } from '../lib/i18n.js';
+
+    useLang();
+    if (lang() !== 'en') {
+      for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+      document.title = t('enroll.pageTitle');
+    }
 
     const s = await store();
     const NAMES = { instagram: 'Instagram', ig: 'Instagram', whatsapp: 'WhatsApp', wa: 'WhatsApp', facebook: 'Facebook', fb: 'Facebook', youtube: 'YouTube', yt: 'YouTube', google: 'Google', website: 'Website' };
@@ -67,10 +80,10 @@
       settings = st;
       const open = batches.filter(b => b.active !== false);
       $('#slots').innerHTML = open.map((b, i) => `<label class="slot"><input type="radio" name="preferred_batch" value="${b.id}">
-        <span><b>${esc(b.name)}</b>${b.level ? ` · ${esc(b.level)}` : ''}<br><span class="muted small">${fmtDays(b.days)} · ${fmtTime(b.start_time)} · ${b.mode === 'online' ? 'Online' : 'In studio'}</span></span></label>`).join('')
-        + `<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>Not sure yet</span></label>`;
+        <span><b>${esc(b.name)}</b>${b.level ? ` · ${esc(b.level)}` : ''}<br><span class="muted small">${fmtDays(b.days)} · ${fmtTime(b.start_time)} · ${b.mode === 'online' ? t('mode.online') : t('mode.studio')}</span></span></label>`).join('')
+        + `<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>${t('enroll.notSure')}</span></label>`;
     } catch {
-      $('#slots').innerHTML = '<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>Any batch</span></label>';
+      $('#slots').innerHTML = `<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>${t('enroll.anyBatch')}</span></label>`;
     }
 
     $('#f').onsubmit = async e => {
@@ -79,25 +92,27 @@
       f.preferred_batch = e.target.querySelector('[name=preferred_batch]:checked')?.value || '';
       if (f.website) return; // filled only by spam bots
       delete f.website;
-      if (!f.name) return ($('#err').textContent = 'Please enter your name.');
+      if (!f.name) return ($('#err').textContent = t('enroll.errName'));
       const phone = cleanPhone(f.phone);
-      if (!phone) return ($('#err').textContent = 'Please check the WhatsApp number: 10 digits, like 98765 43210.');
+      if (!phone) return ($('#err').textContent = t('enroll.errPhone'));
       f.phone = phone;
       const btn = e.target.querySelector('[type=submit]');
       btn.disabled = true;
       try {
         await s.addLead({ ...f, source: src });
-        const wa = waLink(settings.coach_whatsapp, `Hi Coach, I just booked a ${CONFIG.programName} trial class for ${f.child_name || 'my child'}. - ${f.name}`);
+        const wa = waLink(settings.coach_whatsapp, f.child_name
+          ? t('enroll.wa', { program: CONFIG.programName, child: f.child_name, name: f.name })
+          : t('enroll.waNoChild', { program: CONFIG.programName, name: f.name }));
         $('#root').innerHTML = `<div class="done"><canvas class="done-dancer" aria-hidden="true"></canvas>
-          <h1>Thank you, ${esc(f.name)}!</h1>
-          <p class="lead">We have your request for ${f.child_name ? esc(f.child_name) + "'s" : 'a'} trial class. Here is what happens next:</p>
-          <ol class="steps"><li>The coach calls you on <b>${esc(f.phone)}</b> to pick a day.</li><li>The coach sends you the class link.</li><li>Your child dances at sunrise. Camera on, comfortable clothes.</li></ol>
-          ${wa ? `<a class="btn" href="${esc(wa)}">Say hi on WhatsApp</a>` : ''}</div>`;
+          <h1>${t('enroll.thanks', { name: esc(f.name) })}</h1>
+          <p class="lead">${f.child_name ? t('enroll.requestFor', { child: esc(f.child_name) }) : t('enroll.requestA')}</p>
+          <ol class="steps"><li>${t('enroll.step1', { phone: `<b>${esc(f.phone)}</b>` })}</li><li>${t('enroll.step2')}</li><li>${t('enroll.step3')}</li></ol>
+          ${wa ? `<a class="btn" href="${esc(wa)}">${t('enroll.sayHi')}</a>` : ''}</div>`;
         scrollTo(0, 0);
         import('../lib/dancer.js').then(m => m.mountDancer($('.done-dancer'), { height: 0.9, base: 0.96 })).catch(() => {});
       } catch (err) {
         btn.disabled = false;
-        $('#err').textContent = 'Could not send. Please try again. (' + err.message + ')';
+        $('#err').textContent = t('enroll.sendFail', { err: err.message });
       }
     };
   </script>

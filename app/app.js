@@ -1,18 +1,21 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612192047';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192047';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612192047';
-import { CONFIG } from '../config.js?v=202612192047';
+import { store, isDemo } from '../lib/store.js?v=202612192108';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192108';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612192108';
+import { CONFIG } from '../config.js?v=202612192108';
+import { t, useLang, langSwitch } from '../lib/i18n.js?v=202612192108';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
-  fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612192047';
-import { scheduleReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612192047';
+  fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
+} from '../lib/util.js?v=202612192108';
+import { scheduleReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612192108';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612192047';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612192108';
 
+useLang();
 const root = $('#root');
+root.innerHTML = `<div class="auth"><div class="muted">${t('loading')}</div></div>`;
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
 let s;
 
@@ -24,10 +27,10 @@ async function init() {
   if (!sess) return showAuth();
   if (sess.profile?.role === 'coach') {
     root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
-      <h2>You are signed in as coach</h2><p class="muted">The coach portal works best on a laptop.</p>
-      <a class="btn" href="../portal/">Open coach portal</a>
-      ${isDemo ? '<button class="ghost" data-act="as-parent">Switch to the parent demo</button>' : ''}
-      <button class="ghost" data-act="signout">Sign out</button></div></div>`;
+      <h2>${t('coach.signedIn')}</h2><p class="muted">${t('coach.laptop')}</p>
+      <a class="btn" href="../portal/">${t('coach.open')}</a>
+      ${isDemo ? `<button class="ghost" data-act="as-parent">${t('coach.asParent')}</button>` : ''}
+      <button class="ghost" data-act="signout">${t('signOut')}</button></div></div>`;
     root.onclick = async e => {
       if (e.target.closest('[data-act=signout]')) signOut();
       if (e.target.closest('[data-act=as-parent]')) { await s.signIn(DEMO_PARENT); location.reload(); }
@@ -50,7 +53,7 @@ function remind() {
 function showAuth() {
   // After sign-in, go straight on to load the data: a full page reload here
   // cost about 2 seconds on a 2 GB phone.
-  authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => { root.onclick = null; root.onsubmit = null; root.innerHTML = '<div class="auth"><div class="muted">Loading…</div></div>'; init(); } });
+  authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => { root.onclick = null; root.onsubmit = null; root.innerHTML = `<div class="auth"><div class="muted">${t('loading')}</div></div>`; init(); } });
 }
 
 async function loadData() {
@@ -86,7 +89,7 @@ const batchOf = st => S.batches.find(b => b.id === st?.batch_id);
 
 function render() {
   if (!S.students.length) return renderWaiting();
-  const tabs = [['today', 'Today', iconSun], ['practice', 'Practice', iconCam], ['progress', 'Progress', iconStar], ['me', 'Me', iconUser]];
+  const tabs = [['today', t('tab.today'), iconSun], ['practice', t('tab.practice'), iconCam], ['progress', t('tab.progress'), iconStar], ['me', t('tab.me'), iconUser]];
   root.innerHTML = `
     ${demoBar(async () => { await s.reset(); location.reload(); })}
     <main class="screen" id="screen">${views[S.tab]()}</main>
@@ -104,17 +107,17 @@ function childSwitcher() {
 
 function renderWaiting() {
   const p = S.session.profile || {};
-  const wa = waLink(S.settings.coach_whatsapp, `Hi Coach, I signed up on the Dawnce app as ${p.full_name || S.session.user.email}. Please add my child.`);
+  const wa = waLink(S.settings.coach_whatsapp, t('wait.wa', { who: p.full_name || S.session.user.email }));
   root.innerHTML = `
     ${demoBar(async () => { await s.reset(); location.reload(); })}
-    <main class="screen"><div class="hello"><div class="muted small">Welcome${p.full_name ? ', ' + esc(p.full_name) : ''}</div>
-      <h1 class="serif big">Almost there</h1></div>
+    <main class="screen"><div class="hello"><div class="muted small">${p.full_name ? t('wait.welcomeName', { name: esc(p.full_name) }) : t('wait.welcome')}</div>
+      <h1 class="serif big">${t('wait.title')}</h1></div>
       <div class="card stack">
-        <p>Your account is ready. The coach will add your child to a batch, and then this app shows the classes, practice and progress.</p>
-        ${wa ? `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Message the coach on WhatsApp</a>` : ''}
-        <button class="ghost" data-act="refresh">I have been added: refresh</button>
+        <p>${t('wait.body')}</p>
+        ${wa ? `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">${t('wait.message')}</a>` : ''}
+        <button class="ghost" data-act="refresh">${t('wait.refresh')}</button>
       </div>
-      <div style="margin-top:24px;text-align:center"><button class="link" data-act="signout">Sign out</button></div>
+      <div style="margin-top:24px;text-align:center"><button class="link" data-act="signout">${t('signOut')}</button></div>
     </main>`;
 }
 
@@ -124,41 +127,41 @@ const views = {
   today() {
     const st = child();
     const b = batchOf(st);
-    const t = today();
+    const td = today();
     const state = classState(b);
-    const done = S.attendance.find(a => a.student_id === st.id && a.date === t && a.status === 'present');
+    const done = S.attendance.find(a => a.student_id === st.id && a.date === td && a.status === 'present');
     const ms = monthStats(st.id, S.month, S.attendance, S.videos, S.settings);
     const strk = streak(st.id, b, S.attendance);
     const nb = nextBadge(ms.videos, S.settings);
     const lastFb = S.videos.filter(v => v.student_id === st.id && v.status === 'reviewed').sort((a, c) => (c.reviewed_at || '').localeCompare(a.reviewed_at || ''))[0];
     const hour = Number(new Date().toLocaleString('en-GB', { timeZone: CONFIG.timeZone, hour: '2-digit', hourCycle: 'h23' }));
-    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    const greet = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
 
     let classCard;
-    if (!b) classCard = `<div class="card"><p class="muted">No batch yet. The coach will add ${esc(st.name)} to one.</p></div>`;
-    else if (state === 'open' && isHomeDay(b, t)) classCard = `
+    if (!b) classCard = `<div class="card"><p class="muted">${t('today.noBatch', { name: esc(st.name) })}</p></div>`;
+    else if (state === 'open' && isHomeDay(b, td)) classCard = `
       <div class="card class-card live">
-        <div class="row spread"><span class="pill solid">● Home workout today</span><span class="muted small">No live class</span></div>
+        <div class="row spread"><span class="pill solid">${t('today.homePill')}</span><span class="muted small">${t('today.noLive')}</span></div>
         <h2 class="serif mid">${esc(b.name)}</h2>
-        <p>${esc(b.home_note || 'Do the routine from the last class at home, then tap the button.')}</p>
-        ${done ? `<div class="checked">✓ ${esc(st.name)} did today's workout</div>` : `<button class="checkin" data-act="checkin">We did it</button>`}
+        <p>${esc(b.home_note || t('today.homeNote'))}</p>
+        ${done ? `<div class="checked">${t('today.didWorkout', { name: esc(st.name) })}</div>` : `<button class="checkin" data-act="checkin">${t('today.weDid')}</button>`}
       </div>`;
     else if (state === 'open') classCard = `
       <div class="card class-card live">
-        <div class="row spread"><span class="pill solid">● Class is on</span><span class="muted small">${fmtTime(b.start_time)} · ${b.duration_min} min</span></div>
+        <div class="row spread"><span class="pill solid">${t('today.classOn')}</span><span class="muted small">${fmtTime(b.start_time)} · ${t('minutes', { n: b.duration_min })}</span></div>
         <h2 class="serif mid">${esc(b.name)}</h2>
-        ${done ? `<div class="checked">✓ ${esc(st.name)} is checked in</div>` : `<button class="checkin" data-act="checkin">I'm here</button>`}
-        ${b.mode === 'online' && b.meet_url ? `<a class="btn ghost wide" href="${esc(b.meet_url)}" target="_blank" rel="noopener">Join the class</a>` : b.location ? `<div class="muted small">At ${esc(b.location)}</div>` : ''}
+        ${done ? `<div class="checked">${t('today.checkedIn', { name: esc(st.name) })}</div>` : `<button class="checkin" data-act="checkin">${t('today.imHere')}</button>`}
+        ${b.mode === 'online' && b.meet_url ? `<a class="btn ghost wide" href="${esc(b.meet_url)}" target="_blank" rel="noopener">${t('today.join')}</a>` : b.location ? `<div class="muted small">${t('today.at', { place: esc(b.location) })}</div>` : ''}
       </div>`;
     else {
       const nd = nextClassDate(b);
-      const when = nd === t ? 'Today' : nd === addDays(t, 1) ? 'Tomorrow' : nd ? fmtDate(nd, { weekday: 'long', day: 'numeric', month: 'short' }) : '';
+      const when = nd === td ? t('today.today') : nd === addDays(td, 1) ? t('today.tomorrow') : nd ? fmtDate(nd, { weekday: 'long', day: 'numeric', month: 'short' }) : '';
       classCard = `
       <div class="card class-card">
-        <div class="row spread"><span class="pill">${state === 'after' && done ? '✓ Attended today' : 'Next class'}</span><span class="muted small">${esc(b.mode === 'online' ? 'Online' : 'In studio')}</span></div>
-        <h2 class="serif mid">${when ? esc(when) : 'No class scheduled'}</h2>
-        ${nd === t && state === 'before' ? `<div class="countdown">Starts in ${untilText(toMinutes(b.start_time) - nowMinutes())}</div>` : ''}
-        ${nd ? `<div class="muted">${fmtTime(b.start_time)} · ${esc(b.name)}${isHomeDay(b, nd) ? ' · home workout' : ''}</div><div class="small faint" style="margin-top:6px">Check-in opens ${checkinOpenMin()} minutes before class.</div>` : ''}
+        <div class="row spread"><span class="pill">${state === 'after' && done ? t('today.attended') : t('today.next')}</span><span class="muted small">${esc(b.mode === 'online' ? t('mode.online') : t('mode.studio'))}</span></div>
+        <h2 class="serif mid">${when ? esc(when) : t('today.noClass')}</h2>
+        ${nd === td && state === 'before' ? `<div class="countdown">${t('today.startsIn', { time: untilText(toMinutes(b.start_time) - nowMinutes()) })}</div>` : ''}
+        ${nd ? `<div class="muted">${fmtTime(b.start_time)} · ${esc(b.name)}${isHomeDay(b, nd) ? t('today.homeSuffix') : ''}</div><div class="small faint" style="margin-top:6px">${t('today.opens', { n: checkinOpenMin() })}</div>` : ''}
       </div>`;
     }
 
@@ -167,19 +170,19 @@ const views = {
       <div class="hello"><div class="muted small">${greet}</div><h1 class="serif big">${esc(st.name)}</h1></div>
       ${classCard}
       <div class="stats">
-        <div class="stat"><b>${strk}</b><span>day streak</span></div>
-        <div class="stat"><b>${ms.classes}</b><span>classes this month</span></div>
-        <div class="stat"><b>${ms.videos}</b><span>practice videos</span></div>
+        <div class="stat"><b>${strk}</b><span>${t('stat.streak')}</span></div>
+        <div class="stat"><b>${ms.classes}</b><span>${t('stat.classes')}</span></div>
+        <div class="stat"><b>${ms.videos}</b><span>${t('stat.videos')}</span></div>
       </div>
       <button class="card badge-strip" data-tab="progress">
         ${badgeMedal(ms.badge, 44)}
         <div class="grow" style="text-align:left">
-          <div><b>${ms.badge ? ms.badge.label + ' this month' : 'No badge yet this month'}</b></div>
-          <div class="muted small">${nb ? `${nb.left} more video${nb.left === 1 ? '' : 's'} for ${nb.label}` : 'Top badge reached. Brilliant!'}</div>
+          <div><b>${ms.badge ? t('today.badgeMonth', { badge: badgeName(ms.badge) }) : t('today.noBadge')}</b></div>
+          <div class="muted small">${nb ? t(nb.left === 1 ? 'today.more1' : 'today.moreN', { n: nb.left, badge: badgeName(nb) }) : t('today.top')}</div>
         </div><span class="muted">›</span>
       </button>
-      ${lastFb ? `<div class="card"><div class="row spread"><span class="muted small">Coach's feedback · ${fmtDate(lastFb.reviewed_at)}</span>${starsHtml(lastFb.stars)}</div>
-        <p class="quote serif">“${esc(lastFb.feedback || 'Well done!')}”</p><div class="small faint">${esc(lastFb.note || '')}</div></div>` : ''}
+      ${lastFb ? `<div class="card"><div class="row spread"><span class="muted small">${t('today.feedback', { date: fmtDate(lastFb.reviewed_at) })}</span>${starsHtml(lastFb.stars)}</div>
+        <p class="quote serif">“${esc(lastFb.feedback || t('today.wellDone'))}”</p><div class="small faint">${esc(lastFb.note || '')}</div></div>` : ''}
       ${S.announcements.slice(0, 2).map(a => `<div class="card"><div class="muted small">${fmtDate(a.created_at)}</div><h3 style="margin:4px 0 6px">${esc(a.title)}</h3><p class="pre">${esc(a.body)}</p></div>`).join('')}
     `;
   },
@@ -190,26 +193,26 @@ const views = {
     const vids = S.videos.filter(v => v.student_id === st.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
     return `
       ${childSwitcher()}
-      <div class="hello"><div class="muted small">${esc(st.name)}'s practice</div><h1 class="serif big">Practice</h1></div>
+      <div class="hello"><div class="muted small">${t('practice.whose', { name: esc(st.name) })}</div><h1 class="serif big">${t('practice.title')}</h1></div>
       <div class="card stack">
-        <p>Record today's practice and send it to the coach. Short clips are best: under 1 minute.</p>
+        <p>${t('practice.intro')}</p>
         <div class="row">
-          ${canRecord() ? `<button class="grow" data-act="record">Record now</button>`
-            : `<label class="btn grow" style="margin:0;color:#000">Record now<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>`}
-          <label class="btn ghost grow" style="margin:0">Choose video<input type="file" accept="video/*" class="hidden" data-pick></label>
+          ${canRecord() ? `<button class="grow" data-act="record">${t('practice.record')}</button>`
+            : `<label class="btn grow" style="margin:0;color:#000">${t('practice.record')}<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>`}
+          <label class="btn ghost grow" style="margin:0">${t('practice.choose')}<input type="file" accept="video/*" class="hidden" data-pick></label>
         </div>
       </div>
-      <h3 class="section">Sent videos</h3>
+      <h3 class="section">${t('practice.sent')}</h3>
       ${vids.length ? vids.map(v => `
         <div class="card video-item">
-          <button class="play" data-play="${v.id}" aria-label="Play">${iconPlay()}</button>
+          <button class="play" data-play="${v.id}" aria-label="${t('practice.play')}">${iconPlay()}</button>
           <div class="grow">
             <div class="row spread"><b>${fmtDate(v.created_at, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
-              ${v.status === 'reviewed' ? starsHtml(v.stars) : '<span class="pill warn">Waiting for coach</span>'}</div>
+              ${v.status === 'reviewed' ? starsHtml(v.stars) : `<span class="pill warn">${t('practice.waiting')}</span>`}</div>
             ${v.note ? `<div class="muted small">${esc(v.note)}</div>` : ''}
             ${v.feedback ? `<div class="fb">“${esc(v.feedback)}”</div>` : ''}
           </div>
-        </div>`).join('') : '<div class="empty">No videos yet. Send the first one today!</div>'}
+        </div>`).join('') : `<div class="empty">${t('practice.empty')}</div>`}
     `;
   },
 
@@ -225,66 +228,67 @@ const views = {
     return `
       ${childSwitcher()}
       <div class="row spread month-nav">
-        <button class="ghost small" data-month="-1" aria-label="Previous month">‹</button>
+        <button class="ghost small" data-month="-1" aria-label="${t('progress.prev')}">‹</button>
         <h2 class="serif mid">${fmtMonth(S.month)}</h2>
-        <button class="ghost small" data-month="1" ${isNow ? 'disabled' : ''} aria-label="Next month">›</button>
+        <button class="ghost small" data-month="1" ${isNow ? 'disabled' : ''} aria-label="${t('progress.next')}">›</button>
       </div>
       <div class="card medal-card">
         ${badgeMedal(ms.badge, 92)}
-        <h2 class="serif mid">${ms.badge ? ms.badge.label : 'Keep going'}</h2>
-        <div class="muted">${ms.points} points · ${ms.videos} ${ms.videos === 1 ? 'video' : 'videos'} · ${ms.classes} ${ms.classes === 1 ? 'class' : 'classes'}</div>
+        <h2 class="serif mid">${ms.badge ? badgeName(ms.badge) : t('progress.keepGoing')}</h2>
+        <div class="muted">${t('progress.points', { n: ms.points })} · ${t(ms.videos === 1 ? 'count.video1' : 'count.videoN', { n: ms.videos })} · ${t(ms.classes === 1 ? 'count.class1' : 'count.classN', { n: ms.classes })}</div>
         ${isNow ? `<div class="bar"><i style="width:${pct}%"></i></div>
-        <div class="small muted">${nb ? `${ms.videos} of ${nb.need} videos for ${nb.label}` : 'Platinum! The top badge.'}</div>` : ''}
+        <div class="small muted">${nb ? t('progress.of', { n: ms.videos, need: nb.need, badge: badgeName(nb) }) : t('progress.topBadge')}</div>` : ''}
         <div class="ladder">
           ${[['silver', S.settings.badge_silver], ['gold', S.settings.badge_gold], ['platinum', S.settings.badge_platinum]].map(([k, n]) => `
-            <div class="${ms.videos >= n ? 'got' : ''}">${badgeMedal({ key: k }, 26)}<span>${k[0].toUpperCase() + k.slice(1)}</span><small>${n} videos</small></div>`).join('')}
+            <div class="${ms.videos >= n ? 'got' : ''}">${badgeMedal({ key: k }, 26)}<span>${t('badge.' + k)}</span><small>${t('count.videoN', { n })}</small></div>`).join('')}
         </div>
       </div>
-      <h3 class="section">Attendance</h3>
+      <h3 class="section">${t('progress.attendance')}</h3>
       <div class="card">${calendar(st, b)}
-        <div class="row small muted" style="margin-top:10px;gap:14px"><span><i class="dot p"></i>Attended</span><span><i class="dot m"></i>Missed</span><span><i class="dot f"></i>Coming up</span></div>
+        <div class="row small muted" style="margin-top:10px;gap:14px"><span><i class="dot p"></i>${t('cal.attended')}</span><span><i class="dot m"></i>${t('cal.missed')}</span><span><i class="dot f"></i>${t('cal.coming')}</span></div>
       </div>
-      <h3 class="section">Top dancers in ${esc(b?.name || 'the batch')}</h3>
-      <div class="card" id="board"><div class="muted small">Loading…</div></div>
-      <p class="small faint" style="margin-top:10px">Points: ${S.settings.points_attendance} per class, ${S.settings.points_video} per video, ${S.settings.points_star} per star from the coach.</p>
+      <h3 class="section">${t('progress.topDancers', { batch: esc(b?.name || t('progress.theBatch')) })}</h3>
+      <div class="card" id="board"><div class="muted small">${t('loading')}</div></div>
+      <p class="small faint" style="margin-top:10px">${t('progress.rule', { a: S.settings.points_attendance, v: S.settings.points_video, s: S.settings.points_star })}</p>
     `;
   },
 
   // ---------- Me ----------
   me() {
     const p = S.session.profile || {};
-    const wa = waLink(S.settings.coach_whatsapp, 'Hi Coach, ');
+    const wa = waLink(S.settings.coach_whatsapp, t('me.waHi'));
     const thisMonth = monthOf(today());
     return `
-      <div class="hello"><div class="muted small">${esc(S.session.user.email)}</div><h1 class="serif big">${esc(p.full_name || 'My account')}</h1></div>
-      <h3 class="section">Children</h3>
+      <div class="hello"><div class="muted small">${esc(S.session.user.email)}</div><h1 class="serif big">${esc(p.full_name || t('me.account'))}</h1></div>
+      <h3 class="section">${t('me.children')}</h3>
       ${S.students.map(st => {
         const b = batchOf(st);
         const fee = S.fees.find(f => f.student_id === st.id && f.month === thisMonth);
         return `<div class="card row">
           <div class="avatar">${esc(initials(st.name))}</div>
-          <div class="grow"><b>${esc(st.name)}</b>${st.age ? `<span class="muted"> · ${st.age} yrs</span>` : ''}
-            <div class="muted small">${b ? `${esc(b.name)} · ${fmtDays(b.days)} · ${fmtTime(b.start_time)}` : 'No batch yet'}</div></div>
-          ${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status === 'paid' ? 'Paid' : 'Fee due ' + money(fee.amount)}</span>` : ''}
+          <div class="grow"><b>${esc(st.name)}</b>${st.age ? `<span class="muted"> · ${t('me.age', { n: st.age })}</span>` : ''}
+            <div class="muted small">${b ? `${esc(b.name)} · ${fmtDays(b.days)} · ${fmtTime(b.start_time)}` : t('me.noBatch')}</div></div>
+          ${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status === 'paid' ? t('fee.paid') : t('fee.dueAmount', { amount: money(fee.amount) })}</span>` : ''}
         </div>`;
       }).join('')}
-      <h3 class="section">Fees</h3>
+      <h3 class="section">${t('me.fees')}</h3>
       <div class="card">${S.fees.length ? `<table class="mini"><tbody>${[...S.fees].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 12).map(f => `
         <tr><td>${fmtMonth(f.month)}</td><td>${esc(S.students.find(st => st.id === f.student_id)?.name || '')}</td><td>${money(f.amount)}</td>
-        <td><span class="pill ${f.status === 'paid' ? 'ok' : 'warn'}">${f.status === 'paid' ? 'Paid' : 'Due'}</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No fees recorded yet.</div>'}</div>
-      <h3 class="section">Privacy</h3>
+        <td><span class="pill ${f.status === 'paid' ? 'ok' : 'warn'}">${f.status === 'paid' ? t('fee.paid') : t('fee.due')}</span></td></tr>`).join('')}</tbody></table>` : `<div class="muted">${t('me.noFees')}</div>`}</div>
+      <h3 class="section">${t('me.privacy')}</h3>
       <div class="card stack">
-        <div class="small muted">${p.consent_at ? `You agreed on ${fmtDate(p.consent_at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' })} that the coach sees your child's practice videos and attendance, only to teach.` : 'The coach sees the practice videos you send and the attendance, only to teach and give feedback.'}</div>
-        <label class="tick"><input type="checkbox" data-media ${p.media_ok ? 'checked' : ''}> <span>Locker Tamizh may share my child's clips in its posts.</span></label>
+        <div class="small muted">${p.consent_at ? t('me.agreed', { date: fmtDate(p.consent_at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) }) : t('me.privacyInfo')}</div>
+        <label class="tick"><input type="checkbox" data-media ${p.media_ok ? 'checked' : ''}> <span>${t('me.mediaOk')}</span></label>
       </div>
-      ${remindersSupported() ? `<h3 class="section">Reminders</h3>
-      <div class="card"><label class="tick"><input type="checkbox" data-remind ${remindersOn() ? 'checked' : ''}> <span>Remind me on this phone when check-in opens (${S.settings.checkin_open_min ?? 30} minutes before class).</span></label></div>` : ''}
+      ${remindersSupported() ? `<h3 class="section">${t('me.reminders')}</h3>
+      <div class="card"><label class="tick"><input type="checkbox" data-remind ${remindersOn() ? 'checked' : ''}> <span>${t('me.remind', { n: S.settings.checkin_open_min ?? 30 })}</span></label></div>` : ''}
       <div class="stack" style="margin-top:20px">
-        <a class="btn ghost wide" href="${esc('https://wa.me/?text=' + encodeURIComponent(`My child dances every morning with ${CONFIG.programName} by ${CONFIG.brandName}. Book a trial class here: ${new URL('../enroll/?src=friend', location.href).href}`))}" target="_blank" rel="noopener">Invite a friend</a>
-        ${wa ? `<a class="btn ghost wide" href="${esc(wa)}" target="_blank" rel="noopener">Message the coach</a>` : ''}
-        <button class="ghost wide" data-act="signout">Sign out</button>
+        <a class="btn ghost wide" href="${esc('https://wa.me/?text=' + encodeURIComponent(t('me.inviteText', { program: CONFIG.programName, brand: CONFIG.brandName, url: new URL('../enroll/?src=friend', location.href).href })))}" target="_blank" rel="noopener">${t('me.invite')}</a>
+        ${wa ? `<a class="btn ghost wide" href="${esc(wa)}" target="_blank" rel="noopener">${t('me.message')}</a>` : ''}
+        <button class="ghost wide" data-act="signout">${t('signOut')}</button>
+        <div class="lang-row">${langSwitch('ghost wide')}</div>
       </div>
-      <p class="small faint" style="text-align:center;margin-top:24px">${esc(CONFIG.programName)} by ${esc(CONFIG.brandName)}${isDemo ? ' · demo' : ''}</p>
+      <p class="small faint" style="text-align:center;margin-top:24px">${t('me.by', { program: esc(CONFIG.programName), brand: esc(CONFIG.brandName) })}${isDemo ? t('me.demo') : ''}</p>
     `;
   },
 };
@@ -292,13 +296,13 @@ const views = {
 function calendar(st, b) {
   const days = daysInMonth(S.month);
   const first = new Date(S.month + '-01T00:00:00Z').getUTCDay();
-  const t = today();
+  const td = today();
   const present = new Set(S.attendance.filter(a => a.student_id === st.id && a.status === 'present').map(a => a.date));
-  let cells = DAY_NAMES.map(d => `<div class="cal-h">${d[0]}</div>`).join('') + '<div></div>'.repeat(first);
+  let cells = [0, 1, 2, 3, 4, 5, 6].map(d => `<div class="cal-h">${dayName(d, true)}</div>`).join('') + '<div></div>'.repeat(first);
   for (let d = 1; d <= days; d++) {
     const date = `${S.month}-${String(d).padStart(2, '0')}`;
-    const cls = present.has(date) ? 'p' : b && runsOn(b, date) && date >= (st.joined_on || '') ? (date < t ? 'm' : 'f') : '';
-    cells += `<div class="cal-d ${cls} ${date === t ? 'today' : ''}">${d}</div>`;
+    const cls = present.has(date) ? 'p' : b && runsOn(b, date) && date >= (st.joined_on || '') ? (date < td ? 'm' : 'f') : '';
+    cells += `<div class="cal-d ${cls} ${date === td ? 'today' : ''}">${d}</div>`;
   }
   return `<div class="cal">${cells}</div>`;
 }
@@ -306,14 +310,14 @@ function calendar(st, b) {
 async function loadLeaderboard() {
   const st = child();
   const el = $('#board');
-  if (!el || !st?.batch_id) { if (el) el.innerHTML = '<div class="muted">No batch yet.</div>'; return; }
+  if (!el || !st?.batch_id) { if (el) el.innerHTML = `<div class="muted">${t('lb.noBatch')}</div>`; return; }
   try {
     const rows = (await s.leaderboard(st.batch_id, S.month)).slice(0, 10);
     const mine = new Set(S.students.map(x => x.id));
     el.innerHTML = rows.length ? rows.map((r, i) => `
-      <div class="lb ${mine.has(r.student_id) ? 'me' : ''}"><span class="rank">${i + 1}</span><span class="grow">${esc(r.first_name)}</span><b>${r.points}</b><span class="muted small">pts</span></div>`).join('')
-      : '<div class="muted">No points yet this month.</div>';
-  } catch (err) { el.innerHTML = `<div class="muted small">Could not load: ${esc(err.message)}</div>`; }
+      <div class="lb ${mine.has(r.student_id) ? 'me' : ''}"><span class="rank">${i + 1}</span><span class="grow">${esc(r.first_name)}</span><b>${r.points}</b><span class="muted small">${t('lb.pts')}</span></div>`).join('')
+      : `<div class="muted">${t('lb.none')}</div>`;
+  } catch (err) { el.innerHTML = `<div class="muted small">${t('lb.fail', { err: esc(err.message) })}</div>`; }
 }
 
 // ---------- actions ----------
@@ -323,12 +327,12 @@ function bind() {
   if (bound) return; // listeners are added once per page
   bound = true;
   root.addEventListener('click', async e => {
-    const t = e.target;
-    const tab = t.closest('[data-tab]')?.dataset.tab;
+    const tg = e.target;
+    const tab = tg.closest('[data-tab]')?.dataset.tab;
     if (tab) { S.tab = tab; render(); window.scrollTo(0, 0); return; }
-    const ch = t.closest('[data-child]')?.dataset.child;
+    const ch = tg.closest('[data-child]')?.dataset.child;
     if (ch) { S.childId = ch; localStorage.setItem('dawnce-child', ch); render(); return; }
-    const m = t.closest('[data-month]')?.dataset.month;
+    const m = tg.closest('[data-month]')?.dataset.month;
     if (m) {
       const [y, mo] = S.month.split('-').map(Number);
       const d = new Date(Date.UTC(y, mo - 1 + Number(m), 1));
@@ -336,18 +340,18 @@ function bind() {
       if (next <= monthOf(today())) { S.month = next; render(); }
       return;
     }
-    const play = t.closest('[data-play]')?.dataset.play;
+    const play = tg.closest('[data-play]')?.dataset.play;
     if (play) return playVideo(play);
-    const act = t.closest('[data-act]')?.dataset.act;
-    if (act === 'checkin') return checkIn(t.closest('button'));
-    if (act === 'record') { const f = await openRecorder({ title: `${child().name}'s practice` }); if (f) sendVideo(f); return; }
+    const act = tg.closest('[data-act]')?.dataset.act;
+    if (act === 'checkin') return checkIn(tg.closest('button'));
+    if (act === 'record') { const f = await openRecorder({ title: t('practice.whose', { name: child().name }) }); if (f) sendVideo(f); return; }
     if (act === 'signout') return signOut();
     if (act === 'refresh') { await loadData(); render(); }
   });
   // Back in the app (phone unlocked, tab shown): fetch new feedback and re-check the class state.
   let lastLoad = Date.now();
   // Say so when the phone is offline, instead of letting taps fail one by one.
-  const offBar = Object.assign(document.createElement('div'), { className: 'offline-bar', textContent: 'No internet connection. Check your data or Wi-Fi.' });
+  const offBar = Object.assign(document.createElement('div'), { className: 'offline-bar', textContent: t('net.offline') });
   document.body.append(offBar);
   const showNet = () => { offBar.hidden = navigator.onLine; };
   addEventListener('offline', showNet);
@@ -373,11 +377,11 @@ function bind() {
     (app.minimizeApp ? app.minimizeApp() : app.exitApp());
   });
   root.addEventListener('change', async e => {
-    if (e.target.matches('[data-remind]')) { setReminders(e.target.checked); remind(); toast(e.target.checked ? 'Reminders on' : 'Reminders off'); return; }
+    if (e.target.matches('[data-remind]')) { setReminders(e.target.checked); remind(); toast(t(e.target.checked ? 'toast.remindOn' : 'toast.remindOff')); return; }
     if (e.target.matches('[data-media]')) {
       const on = e.target.checked;
-      try { S.session.profile = { ...S.session.profile, ...(await s.update('profiles', S.session.user.id, { media_ok: on })) }; toast(on ? 'Thank you. Noted.' : 'Noted: clips stay private.'); }
-      catch (err) { e.target.checked = !on; toast('Could not save: ' + err.message); }
+      try { S.session.profile = { ...S.session.profile, ...(await s.update('profiles', S.session.user.id, { media_ok: on })) }; toast(t(on ? 'toast.mediaOn' : 'toast.mediaOff')); }
+      catch (err) { e.target.checked = !on; toast(t('toast.saveFail', { err: err.message })); }
       return;
     }
     if (e.target.matches('[data-pick]')) {
@@ -390,7 +394,7 @@ function bind() {
 async function checkIn(btn) {
   const st = child();
   const b = batchOf(st);
-  if (classState(b) !== 'open') return toast(`Check-in opens ${checkinOpenMin()} minutes before class.`);
+  if (classState(b) !== 'open') return toast(t('today.opens', { n: checkinOpenMin() }));
   btn.disabled = true;
   try {
     const row = await s.insert('attendance', {
@@ -399,52 +403,52 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612192047')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612192108')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
-    toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
+    toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
   }
 }
 
 async function sendVideo(file) {
   const st = child();
-  if (!/^video\//.test(file.type || 'video/')) return toast('Please pick a video.');
+  if (!/^video\//.test(file.type || 'video/')) return toast(t('toast.pickVideo'));
   const secs = await durationOf(file);
-  if (secs > 180) return toast(`That video is ${Math.round(secs / 60)} minutes long. Please send a clip under 3 minutes.`);
-  if (file.size > CONFIG.maxVideoMB * 1048576 && (navigator.deviceMemory || 8) < 4) return toast(`That video is ${Math.round(file.size / 1048576)} MB, too big to send. Tap "Record now": videos recorded in the app are small.`);
+  if (secs > 180) return toast(t('toast.tooLong', { n: Math.round(secs / 60) }));
+  if (file.size > CONFIG.maxVideoMB * 1048576 && (navigator.deviceMemory || 8) < 4) return toast(t('toast.tooBig', { n: Math.round(file.size / 1048576) }));
   const url = URL.createObjectURL(file);
   const m = modal(`
-    <h2>Send to coach</h2>
+    <h2>${t('send.title')}</h2>
     <video src="${url}#t=0.1" controls playsinline preload="auto" class="preview"></video>
     <form id="vform" class="stack" style="margin-top:14px">
-      <div><label for="v-note">What did ${esc(st.name)} practise? (optional)</label><input id="v-note" name="note" maxlength="140" placeholder="Wrist rolls, points, full routine…"></div>
-      <div class="row"><button type="button" class="ghost grow" data-close>Cancel</button><button type="submit" class="grow">Send</button></div>
+      <div><label for="v-note">${t('send.what', { name: esc(st.name) })}</label><input id="v-note" name="note" maxlength="140" placeholder="${t('send.placeholder')}"></div>
+      <div class="row"><button type="button" class="ghost grow" data-close>${t('cancel')}</button><button type="submit" class="grow">${t('send')}</button></div>
     </form>`, { onClose: () => URL.revokeObjectURL(url) });
   m.el.querySelector('#vform').onsubmit = async e => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
-    btn.disabled = true; btn.textContent = 'Preparing…';
+    btn.disabled = true; btn.textContent = t('send.preparing');
     try {
       // Large gallery videos are made smaller first (about 7 MB a minute), so uploads are quick on mobile data.
-      file = await shrink(file, p => { btn.textContent = `Preparing ${Math.round(p * 100)}%`; });
-      if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(`the video is ${Math.round(file.size / 1048576)} MB. Use "Record now" in the app: its videos are small`);
+      file = await shrink(file, p => { btn.textContent = t('send.preparingPct', { n: Math.round(p * 100) }); });
+      if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(t('send.tooBig', { n: Math.round(file.size / 1048576) }));
       const mb = (file.size / 1048576).toFixed(1);
-      btn.textContent = `Sending ${mb} MB…`;
+      btn.textContent = t('send.sending', { mb });
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const path = `${st.id}/${today()}-${uid()}.${ext}`;
-      await s.upload(file, path, p => { btn.textContent = p < 1 ? `Sending ${mb} MB · ${Math.round(p * 100)}%` : 'Saving…'; });
+      await s.upload(file, path, p => { btn.textContent = p < 1 ? t('send.sendingPct', { mb, n: Math.round(p * 100) }) : t('send.saving'); });
       const before = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       const row = await s.insert('videos', { student_id: st.id, storage_path: path, size_bytes: file.size, note: formData(e.target).note, status: 'submitted' });
       S.videos.push(row);
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612192047');
-      if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
-      else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
+      const { celebrate } = await import('../lib/dancer.js?v=202612192108');
+      if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
+      else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
-      btn.disabled = false; btn.textContent = 'Send';
-      toast('Could not send: ' + err.message);
+      btn.disabled = false; btn.textContent = t('send');
+      toast(t('toast.sendFail', { err: err.message }));
     }
   };
 }
@@ -455,12 +459,12 @@ async function playVideo(id) {
   modal(`
     <h2>${fmtWhen(v.created_at)}</h2>
     ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>`
-      : isDemo ? '<div class="sample-clip"><canvas></canvas><span>Sample clip · demo</span></div>'
-      : '<div class="empty">This video was cleared from storage after it was reviewed. The coach\'s stars and words are kept.</div>'}
-    ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
-    <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
+      : isDemo ? `<div class="sample-clip"><canvas></canvas><span>${t('play.sample')}</span></div>`
+      : `<div class="empty">${t('play.cleared')}</div>`}
+    ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
+    <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612192047').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612192108').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
@@ -473,12 +477,13 @@ async function signOut() {
 
 function untilText(min) {
   const h = Math.floor(min / 60), m = min % 60;
-  return h ? `${h}h ${m}m` : `${m} min`;
+  return h ? t('hoursMinutes', { h, m }) : t('minutes', { n: m });
 }
 function starsHtml(n) {
   n = Number(n || 0);
-  return `<span class="stars" aria-label="${n} of 3 stars">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>`;
+  return `<span class="stars" aria-label="${t('stars', { n })}">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>`;
 }
+const badgeName = badge => t('badge.' + badge.key);
 function badgeMedal(badge, size) {
   const colors = { silver: '#c4c4c4', gold: '#f1c75b', platinum: '#d9e4ee' };
   const c = badge ? colors[badge.key] : '#333';

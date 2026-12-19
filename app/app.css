@@ -97,3 +97,12 @@ table.mini tr:last-child td { border-bottom: 0; }
 .rec-flip { justify-self: end; width: 48px; min-height: 48px; padding: 0; border-radius: 50%; background: #0008; color: #fff; border: 1px solid #fff4; font-size: 22px; }
 .rec.on .rec-flip { visibility: hidden; }
 .rec [hidden] { display: none !important; }
+
+/* Language switch ("தமிழ் / English"): sign-in screen and the Me tab (lib/i18n.js) */
+.lang-switch { background: transparent; color: var(--text); border-color: var(--line); min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.auth-lang { display: flex; justify-content: center; margin: 0 0 12px; }
+.lang-row .lang-switch { min-height: 44px; }
+/* Tamil words are longer than English ones: smaller headings so names and titles do not get cut. */
+:lang(ta) .big { font-size: 38px; line-height: 1.15; }
+:lang(ta) .mid { font-size: 26px; line-height: 1.2; }
+:lang(ta) .tab { font-size: 10px; }
