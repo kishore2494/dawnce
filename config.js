@@ -1,15 +1,15 @@
 // Backend settings for the Dawnce portal and app.
 //
-// Leave supabaseUrl empty to run in DEMO MODE: everything is stored in this
-// browser only, with sample data, so the screens can be tried without a server.
+// Live backend: Supabase project "dawnce" (Mumbai), owned by the team Gmail.
+// Add ?demo=1 to any page URL for the demo with sample data on this device;
+// ?demo=0 goes back to live. Leave supabaseUrl empty to run demo-only.
 //
-// To go live, create a Supabase project, run ../supabase/schema.sql in its
-// SQL editor, then paste the project URL and its "anon public" key here.
-// The anon key is meant to be public: Row Level Security in schema.sql decides
-// what each user can read and write. Never put the service_role key here.
+// The key below is the project's "publishable" key, meant to be public:
+// Row Level Security in ../supabase/schema.sql decides what each user can
+// read and write. Never put the secret or service_role key here.
 export const CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://trtaaevtdwvswihrtxdk.supabase.co',
+  supabaseAnonKey: 'sb_publishable_S05CAJ6H9VNwrqo1Rq4euA_enQ4y5nf',
   programName: 'Dawnce',
   brandName: 'Locker Tamizh',
   timeZone: 'Asia/Kolkata',
