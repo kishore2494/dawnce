@@ -1,16 +1,16 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612192039';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192039';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612192039';
-import { CONFIG } from '../config.js?v=202612192039';
+import { store, isDemo } from '../lib/store.js?v=202612192047';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612192047';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612192047';
+import { CONFIG } from '../config.js?v=202612192047';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, DAY_NAMES, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612192039';
-import { scheduleReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612192039';
+} from '../lib/util.js?v=202612192047';
+import { scheduleReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612192047';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612192039';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612192047';
 
 const root = $('#root');
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
@@ -399,7 +399,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612192039')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
+    (await import('../lib/dancer.js?v=202612192047')).celebrate({ title: "You're in!", sub: n > 1 ? `${st.name} · ${n} classes in a row` : `Have a great class, ${st.name}` });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? 'Already checked in today.' : 'Could not check in: ' + err.message);
@@ -439,7 +439,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612192039');
+      const { celebrate } = await import('../lib/dancer.js?v=202612192047');
       if (after && after.key !== before?.key) celebrate({ title: `${after.label}!`, sub: `${st.name} unlocked the ${after.label} badge this month`, ms: 3400 });
       else celebrate({ title: 'Sent!', sub: 'The coach will watch it soon', ms: 2200 });
     } catch (err) {
@@ -460,7 +460,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">Coach</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">Close</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612192039').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612192047').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
