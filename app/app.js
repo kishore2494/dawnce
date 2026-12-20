@@ -1,17 +1,18 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612200107';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612200107';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612200107';
-import { CONFIG } from '../config.js?v=202612200107';
-import { t, useLang, langSwitch } from '../lib/i18n.js?v=202612200107';
+import { store, isDemo } from '../lib/store.js?v=202612201122';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201122';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612201122';
+import { CONFIG } from '../config.js?v=202612201122';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201122';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612200107';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612200107';
+} from '../lib/util.js?v=202612201122';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201122';
 
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612200107';
+import { startPush, stopPush, ringStatus, openRingSettings } from '../lib/push.js?v=202612201122';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201122';
 
 useLang();
 const root = $('#root');
@@ -42,6 +43,29 @@ async function init() {
   render();
   bind();
   remind();
+  startPush({
+    store: s, lang: lang(),
+    onJoin: id => joinFromRing(id),
+    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled') refreshCalls(); },
+  });
+  checkRing();
+}
+
+// Join tapped on the ring: fetch the calls (the app may have just opened) and go in.
+async function joinFromRing(id) {
+  if (document.querySelector('.call')) return;
+  if (!S.meetings?.some(m => m.id === id)) await refreshCalls();
+  const m = S.meetings?.find(x => x.id === id);
+  if (!m) return toast(t('call.ended'));
+  if (S.tab !== 'today') { S.tab = 'today'; render(); }
+  joinCall(id);
+}
+
+// Me tab: say so when this phone cannot ring for calls.
+async function checkRing() {
+  const st = await ringStatus();
+  S.ringOff = !!st && (!st.notifications || !st.fullScreen);
+  if (S.ringOff && S.tab === 'me') render();
 }
 
 // Phone reminders for this family's batches (Android app only).
@@ -123,7 +147,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612200107').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612201122').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -141,7 +165,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612200107');
+  const { openCall } = await import('../lib/call.js?v=202612201122');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -344,6 +368,7 @@ const views = {
         <div class="small muted">${p.consent_at ? t('me.agreed', { date: fmtDate(p.consent_at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) }) : t('me.privacyInfo')}</div>
         <label class="tick"><input type="checkbox" data-media ${p.media_ok ? 'checked' : ''}> <span>${t('me.mediaOk')}</span></label>
       </div>
+      ${S.ringOff ? `<div class="card ring-off"><div>${t('push.off')}</div><button class="small" data-act="ring-fix">${t('push.fix')}</button></div>` : ''}
       ${remindersSupported() ? `<h3 class="section">${t('me.reminders')}</h3>
       <div class="card"><label class="tick"><input type="checkbox" data-remind ${remindersOn() ? 'checked' : ''}> <span>${t('me.remind', { n: S.settings.checkin_open_min ?? 30 })}</span></label></div>` : ''}
       <div class="stack" style="margin-top:20px">
@@ -410,6 +435,7 @@ function bind() {
     if (act === 'checkin') return checkIn(tg.closest('button'));
     if (act === 'record') { const f = await openRecorder({ title: t('practice.whose', { name: child().name }) }); if (f) sendVideo(f); return; }
     if (act === 'signout') return signOut();
+    if (act === 'ring-fix') { openRingSettings(); S.ringOff = false; return; }
     if (act === 'join-call') return joinCall(tg.closest('[data-meeting]').dataset.meeting);
     if (act === 'refresh') { await loadData(); render(); }
   });
@@ -424,7 +450,7 @@ function bind() {
   showNet();
   s.onMeetings(() => refreshCalls());
   setInterval(() => { if (!document.hidden) refreshCalls(); }, 30000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCalls(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCalls(); checkRing(); } });
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
     if (document.hidden || $('.modal-back') || $('.rec') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
@@ -473,7 +499,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612200107')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612201122')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
@@ -513,7 +539,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612200107');
+      const { celebrate } = await import('../lib/dancer.js?v=202612201122');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -534,10 +560,11 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612200107').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612201122').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
+  await stopPush(s);
   await s.signOut();
   localStorage.removeItem('dawnce-child');
   location.reload();

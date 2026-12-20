@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612200107';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612200107';
-import { DEMO_COACH } from '../lib/demo.js?v=202612200107';
-import { CONFIG } from '../config.js?v=202612200107';
+import { store, isDemo } from '../lib/store.js?v=202612201122';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201122';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201122';
+import { CONFIG } from '../config.js?v=202612201122';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612200107';
+} from '../lib/util.js?v=202612201122';
 
 const root = $('#root');
 const D = {}; // all data
@@ -501,7 +501,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612200107');
+  const { openCall } = await import('../lib/call.js?v=202612201122');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -724,7 +724,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612200107')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201122')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
