@@ -1,16 +1,25 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201638';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201638';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201638';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201638';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201638';
-import { CONFIG } from '../config.js?v=202612201638';
+import { store, isDemo } from '../lib/store.js?v=202612201642';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201642';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201642';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201642';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201642';
+import { CONFIG } from '../config.js?v=202612201642';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201638';
+} from '../lib/util.js?v=202612201642';
 
 const root = $('#root');
+// Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
+// batches; the admin (front desk) leads, fees and families.
+const ROLE_PAGES = {
+  trainer: ['dashboard', 'attendance', 'calls', 'videos', 'lessons', 'students', 'rewards', 'announcements'],
+  admin: ['dashboard', 'students', 'families', 'leads', 'fees', 'rewards', 'announcements'],
+};
+const ROLE_NAME = { coach: 'Head coach', trainer: 'Trainer', admin: 'Admin' };
+const myPages = () => D.role === 'coach' ? PAGES : PAGES.filter(([k]) => ROLE_PAGES[D.role]?.includes(k));
+const can = k => myPages().some(([x]) => x === k);
 const D = {}; // all data
 const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilter: 'submitted', q: '', stBatch: '', stStatus: 'active', feeMonth: monthOf(today()), rewMonth: monthOf(today()), leadFilter: 'open' };
 let s;
@@ -40,7 +49,7 @@ async function init() {
   let sess;
   try { sess = await s.session(); } catch (err) { return startFailed(err); }
   if (!sess) return authScreen(root, s, { audience: 'coach', demoEmail: DEMO_COACH, onDone: () => location.reload() });
-  if (sess.profile?.role !== 'coach') {
+  if (!['coach', 'trainer', 'admin'].includes(sess.profile?.role)) {
     root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
       <h2>This portal is for coaches</h2><p class="muted">You are signed in as ${esc(sess.user.email)}. Parents use the Dawnce app.</p>
       ${isDemo ? '<button id="as-coach">Switch to the coach demo</button>' : ''}
@@ -50,6 +59,7 @@ async function init() {
     return;
   }
   D.session = sess;
+  D.role = sess.profile.role;
   try { await loadAll(); } catch (err) { return startFailed(err); }
   window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); else refreshPage(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPage(); });
@@ -59,6 +69,7 @@ async function init() {
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('input', e => { if (e.target.dataset.ui === 'q') onChange(e); });
+  root.addEventListener('change', e => { if (e.target.closest('#team-form') && e.target.name === 'role') e.target.form.querySelector('[data-team-batches]').hidden = e.target.value !== 'trainer'; });
   render();
   // Keep the open page fresh: check-ins, new practice videos and new trial leads
   // arrive while the coach has the portal open all day.
@@ -122,6 +133,9 @@ async function loadAll() {
     s.list('meeting_invites', {}, { order: null }),
   ]);
   D.lessons = await s.list('lessons').catch(() => []);
+  D.batchTrainers = await s.list('batch_trainers', {}, { order: null }).catch(() => []);
+  // A trainer works with their own batches only.
+  if (D.role === 'trainer') D.batches = D.batches.filter(b => D.batchTrainers.some(x => x.batch_id === b.id && x.user_id === D.session.user.id));
   setCheckinOpen(D.settings.checkin_open_min);
   if (!UI.attBatch) UI.attBatch = D.batches.find(b => runsOn(b, today()))?.id || D.batches[0]?.id || '';
 }
@@ -145,7 +159,7 @@ function counts() {
 }
 
 function render() {
-  const p = PAGES.some(([k]) => k === page()) ? page() : 'dashboard';
+  const p = can(page()) ? page() : 'dashboard';
   const c = counts();
   const badge = { videos: c.videos, leads: c.leads, families: c.families, fees: c.fees, calls: c.calls };
   root.innerHTML = `
@@ -153,8 +167,8 @@ function render() {
     <div class="shell" id="shell">
       <aside class="side">
         <div class="brand"><img src="../assets/browser-icon.svg" alt=""><div><b>${esc(CONFIG.programName)}</b><small>Coach portal</small></div></div>
-        ${PAGES.map(([k, label]) => `<a class="nav ${p === k ? 'on' : ''}" href="#${k}">${label}${badge[k] ? `<span class="count${k === 'calls' ? ' live' : ''}"${k === 'calls' ? ' title="Live now"' : ''}>${badge[k]}</span>` : ''}</a>`).join('')}
-        <div class="foot"><div>${esc(D.session.profile.full_name || D.session.user.email)}</div>
+        ${myPages().map(([k, label]) => `<a class="nav ${p === k ? 'on' : ''}" href="#${k}">${label}${badge[k] ? `<span class="count${k === 'calls' ? ' live' : ''}"${k === 'calls' ? ' title="Live now"' : ''}>${badge[k]}</span>` : ''}</a>`).join('')}
+        <div class="foot"><div>${esc(D.session.profile.full_name || D.session.user.email)}<small class="muted" style="display:block">${ROLE_NAME[D.role] || ''}</small></div>
           <button class="link" data-act="signout" style="padding-left:0">Sign out</button> · <a href="../app/" class="muted">Parent app</a></div>
       </aside>
       <div>
@@ -199,9 +213,9 @@ const pages = {
       <div class="kpis">
         <a class="kpi" href="#students"><span>Active students</span><b>${active().length}</b><span>${D.batches.filter(b => b.active !== false).length} batches</span></a>
         <a class="kpi" href="#attendance"><span>Checked in today</span><b>${presentToday.length}<small class="muted" style="font-size:20px">/${expected.length}</small></b><span>${todays.length ? todays.map(b => esc(b.name)).join(', ') : 'No class today'}</span></a>
-        <a class="kpi" href="#videos"><span>Videos to review</span><b>${c.videos}</b><span>practice clips waiting</span></a>
-        <a class="kpi" href="#leads"><span>New leads</span><b>${c.leads}</b><span>${D.leads.filter(l => l.status === 'trial').length} on trial</span></a>
-        <a class="kpi" href="#fees"><span>Fees due · ${fmtDate(m + '-01', { month: 'short' })}</span><b>${c.fees}</b><span>${money(dueSum)}</span></a>
+        ${can('videos') ? '' : '<!--'}<a class="kpi" href="#videos"><span>Videos to review</span><b>${c.videos}</b><span>practice clips waiting</span></a>${can('videos') ? '' : '-->'}
+        ${can('leads') ? '' : '<!--'}<a class="kpi" href="#leads"><span>New leads</span><b>${c.leads}</b><span>${D.leads.filter(l => l.status === 'trial').length} on trial</span></a>${can('leads') ? '' : '-->'}
+        ${can('fees') ? '' : '<!--'}<a class="kpi" href="#fees"><span>Fees due · ${fmtDate(m + '-01', { month: 'short' })}</span><b>${c.fees}</b><span>${money(dueSum)}</span></a>${can('fees') ? '' : '-->'}
       </div>
       <div class="cols">
         <div class="stack">
@@ -344,7 +358,7 @@ const pages = {
           <input type="search" placeholder="Search" data-ui="q" value="${esc(UI.q)}">
           <select data-ui="stBatch"><option value="">All batches</option>${D.batches.map(b => `<option value="${b.id}" ${b.id === UI.stBatch ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
           <select data-ui="stStatus">${[['active', 'Active'], ['paused', 'Paused'], ['left', 'Left'], ['', 'Everyone']].map(([v, l]) => `<option value="${v}" ${v === UI.stStatus ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <button class="small" data-act="add-student">+ Add student</button>
+          ${D.role === 'trainer' ? '' : '<button class="small" data-act="add-student">+ Add student</button>'}
         </div></div>
       <div class="table-wrap"><table class="t">
         <thead><tr><th>Student</th><th>Batch</th><th>Parent</th><th>This month</th><th>Streak</th><th>Fee</th><th></th></tr></thead>
@@ -360,7 +374,7 @@ const pages = {
             <td>${ms.classes} classes · ${ms.videos} videos${ms.badge ? ` <span class="badge-dot" style="background:${ms.badge.color}" title="${ms.badge.label}"></span>` : ''}</td>
             <td>${streak(st.id, b, D.attendance)}</td>
             <td>${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status}</span>` : '<span class="faint">-</span>'}</td>
-            <td><div class="acts"><button class="ghost small" data-edit-student="${st.id}">Edit</button></div></td></tr>`;
+            <td><div class="acts">${D.role === 'trainer' ? '' : `<button class="ghost small" data-edit-student="${st.id}">Edit</button>`}</div></td></tr>`;
         }).join('') || '<tr><td colspan="7" class="empty">No students match.</td></tr>'}</tbody></table></div>`;
   },
 
@@ -511,7 +525,7 @@ const pages = {
         <form class="card stack" id="ann-form"><h3>New announcement</h3>
           <div><label>Title</label><input name="title" required maxlength="80"></div>
           <div><label>Message</label><textarea name="body" required></textarea></div>
-          <div><label>Who sees it</label><select name="batch_id"><option value="">Everyone</option>${D.batches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>
+          <div><label>Who sees it</label><select name="batch_id">${D.role === 'trainer' ? '' : '<option value="">Everyone</option>'}${D.batches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>
           <button type="submit">Post</button></form>
       </div>`;
   },
@@ -521,6 +535,7 @@ const pages = {
     const num = (name, label, hint = '') => `<div><label>${label}</label><input type="number" min="0" name="${name}" data-num value="${esc(x[name])}">${hint ? `<div class="small faint">${hint}</div>` : ''}</div>`;
     return `
       <div class="page-head"><h1>Settings</h1></div>
+      ${teamCard()}
       <form class="card stack" id="settings-form" style="max-width:640px">
         <div><label>Coach WhatsApp number</label><input name="coach_whatsapp" type="tel" value="${esc(x.coach_whatsapp)}" placeholder="10-digit number">
           <div class="small faint">Parents see a "Message the coach" button with this number.</div></div>
@@ -607,7 +622,7 @@ function lessonForm(l = {}) {
   const m = modal(`<form class="stack" id="lf">
       <h2>${editing ? 'Edit lesson' : 'Add a lesson'}</h2>
       <div><label>Title</label><input name="title" required maxlength="120" value="${esc(l.title || '')}" placeholder="Week 3 routine, slow"></div>
-      <div><label>For</label><select name="batch_id"><option value="">All batches</option>${D.batches.map(b => `<option value="${b.id}" ${l.batch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+      <div><label>For</label><select name="batch_id">${D.role === 'trainer' ? '' : '<option value="">All batches</option>'}${D.batches.map(b => `<option value="${b.id}" ${l.batch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
       <div><label>Note (optional)</label><textarea name="note" maxlength="1000" placeholder="What to watch for">${esc(l.note || '')}</textarea></div>
       ${editing ? (l.storage_path ? '<div class="small muted">Video uploaded. To change it, delete this lesson and add a new one.</div>' : `<div><label>Link</label><input name="link" type="url" value="${esc(l.link || '')}"></div>`)
         : `<div><label>Video file (up to ${CONFIG.maxVideoMB} MB)</label><input name="file" type="file" accept="video/*"></div>
@@ -648,6 +663,27 @@ function lessonForm(l = {}) {
       m.close(); render(); toast(editing ? 'Lesson saved' : 'Lesson added: families see it in Practice, under Learn');
     } catch (e2) { btn.disabled = false; err.textContent = 'Could not save: ' + e2.message; }
   };
+}
+
+// Settings, Team: trainers (their batches) and the admin. Head coach only.
+function teamCard() {
+  if (D.role !== 'coach' || isDemo) return '';
+  const staff = D.profiles.filter(p => p.role === 'trainer' || p.role === 'admin');
+  const batchesOf = id => D.batchTrainers.filter(x => x.user_id === id).map(x => batchById(x.batch_id)?.name).filter(Boolean);
+  return `<div class="card stack" style="max-width:640px;margin-bottom:14px">
+    <h3>Team</h3>
+    <div class="small muted">A <b>trainer</b> sees only the batches you give them: attendance, practice videos, lessons, calls and announcements for those batches. The <b>admin</b> (front desk) handles leads, fees and families, and does not see videos. Both sign in here, at the coach portal.</div>
+    ${staff.length ? staff.map(p => `<div class="item"><span class="grow"><b>${esc(p.full_name || p.email)}</b> <span class="pill small">${ROLE_NAME[p.role]}</span>
+        <div class="small muted">${esc(p.email || '')}${p.role === 'trainer' ? ' · ' + (batchesOf(p.id).map(esc).join(', ') || 'no batch yet') : ''}</div></span>
+        <button class="ghost small" data-team-edit="${p.id}">Change</button></div>`).join('') : '<div class="muted small">Only you so far.</div>'}
+    <form class="stack" id="team-form" style="border-top:1px solid var(--line);padding-top:12px">
+      <div class="small">Add someone: they first sign up in the Dawnce app with their email, then you add that email here.</div>
+      <div class="grid2"><div><label>Their email</label><input name="email" type="email" required></div>
+        <div><label>Role</label><select name="role"><option value="trainer">Trainer</option><option value="admin">Admin (front desk)</option><option value="parent">Not on the team</option></select></div></div>
+      <div data-team-batches><label>Trainer's batches</label><div class="row" style="flex-wrap:wrap;gap:6px 14px">${D.batches.map(b => `<label class="tick"><input type="checkbox" name="tb" value="${b.id}"> ${esc(b.name)}</label>`).join('')}</div></div>
+      <div class="row"><span class="grow"></span><button type="submit">Save</button></div>
+    </form>
+  </div>`;
 }
 
 async function showNotify() {
@@ -717,7 +753,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201638');
+  const { openCall } = await import('../lib/call.js?v=202612201642');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -991,7 +1027,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201638')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201642')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -1056,6 +1092,15 @@ async function onClick(e) {
     const l = D.leads.find(x => x.id === conv);
     const p = parents().find(pp => (l.email && pp.email === l.email.toLowerCase()) || (l.phone && pp.phone && pp.phone.replace(/\D/g, '').endsWith(l.phone.replace(/\D/g, '').slice(-10))));
     return studentForm({ name: (l.for_self ? l.name : l.child_name) || '', age: l.child_age, batch_id: batchById(l.preferred_batch) ? l.preferred_batch : '', parent_id: p?.id || '' }, l);
+  }
+  const te = d('data-team-edit');
+  if (te) {
+    const p = D.profiles.find(x => x.id === te), f = $('#team-form');
+    f.email.value = p.email || ''; f.role.value = p.role;
+    f.querySelectorAll('[name=tb]').forEach(c => { c.checked = D.batchTrainers.some(x => x.user_id === p.id && x.batch_id === c.value); });
+    f.querySelector('[data-team-batches]').hidden = p.role !== 'trainer';
+    f.scrollIntoView({ block: 'center' }); f.email.focus();
+    return;
   }
   if (act === 'add-lesson') return lessonForm();
   const el = d('data-edit-lesson');
@@ -1144,6 +1189,18 @@ root.addEventListener('submit', async e => {
     D.announcements.unshift(await s.insert('announcements', { title: f.title, body: f.body, batch_id: f.batch_id || null }));
     toast('Posted');
     render();
+  }
+  if (e.target.id === 'team-form') {
+    const f = e.target;
+    const batches = [...f.querySelectorAll('[name=tb]:checked')].map(c => c.value);
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+    try {
+      const r = await s.setTeamMember(f.email.value.trim(), f.role.value, f.role.value === 'trainer' ? batches : []);
+      [D.profiles, D.batchTrainers] = await Promise.all([LISTS.profiles(), s.list('batch_trainers', {}, { order: null })]);
+      toast(f.role.value === 'parent' ? `${r.name || 'They'} left the team` : `${r.name || 'Saved'}: ${ROLE_NAME[f.role.value]}`);
+      render();
+    } catch (err) { btn.disabled = false; toast(err.message); }
+    return;
   }
   if (e.target.id === 'pay-keys-form') {
     const f = formData(e.target);
