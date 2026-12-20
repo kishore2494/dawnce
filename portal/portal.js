@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201629';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201629';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201629';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201629';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201629';
-import { CONFIG } from '../config.js?v=202612201629';
+import { store, isDemo } from '../lib/store.js?v=202612201632';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201632';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201632';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201632';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201632';
+import { CONFIG } from '../config.js?v=202612201632';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201629';
+} from '../lib/util.js?v=202612201632';
 
 const root = $('#root');
 const D = {}; // all data
@@ -16,7 +16,7 @@ const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilt
 let s;
 
 const PAGES = [
-  ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['calls', 'Calls'], ['videos', 'Videos'], ['students', 'Students'],
+  ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['calls', 'Calls'], ['videos', 'Videos'], ['lessons', 'Lessons'], ['students', 'Students'],
   ['families', 'Families'], ['batches', 'Batches'], ['leads', 'Leads'], ['fees', 'Fees'],
   ['rewards', 'Rewards'], ['announcements', 'Announcements'], ['settings', 'Settings'],
 ];
@@ -77,6 +77,7 @@ const LISTS = {
   videos: () => s.list('videos'),
   leads: () => s.list('leads'),
   fees: () => s.list('fees', {}, { order: 'month' }),
+  lessons: () => s.list('lessons'),
 };
 const LIVE = {
   dashboard: ['attendance', 'videos', 'leads', 'profiles', 'students', 'fees'],
@@ -84,6 +85,7 @@ const LIVE = {
   attendance: ['attendance'],
   videos: ['videos', 'students'],
   leads: ['leads'],
+  lessons: ['lessons'],
   rewards: ['attendance', 'videos'],
   families: ['profiles', 'students'],
   students: ['profiles', 'students'],
@@ -119,6 +121,7 @@ async function loadAll() {
     s.list('meetings', {}, { order: 'starts_at', asc: true }),
     s.list('meeting_invites', {}, { order: null }),
   ]);
+  D.lessons = await s.list('lessons').catch(() => []);
   setCheckinOpen(D.settings.checkin_open_min);
   if (!UI.attBatch) UI.attBatch = D.batches.find(b => runsOn(b, today()))?.id || D.batches[0]?.id || '';
 }
@@ -391,6 +394,21 @@ const pages = {
       }).join('') || '<div class="card empty">No batches yet.</div>'}</div>`;
   },
 
+  lessons() {
+    const list = [...(D.lessons || [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return `
+      <div class="page-head"><div><h1>Lessons</h1><div class="muted">Clips families learn from, in the app's Practice tab under "Learn". Upload a video, or paste a YouTube, Instagram or Google Drive link to save space.</div></div>
+        <div class="tools"><button class="small" data-act="add-lesson">+ Add lesson</button></div></div>
+      ${list.length ? `<div class="vgrid">${list.map(l => `<div class="card vcard lcard stack" data-lesson="${l.id}">
+          <div class="row spread"><b>${esc(l.title)}</b><span class="pill">${l.batch_id ? esc(batchById(l.batch_id)?.name || 'Batch') : 'All batches'}</span></div>
+          <div class="small faint">${fmtWhen(l.created_at)}</div>
+          ${l.note ? `<div class="muted small">${esc(l.note)}</div>` : ''}
+          ${l.storage_path ? `<div class="ph" id="lph-${l.id}"><button class="small" data-lplay="${l.id}">▶ Play</button></div>`
+            : `<a class="btn ghost small" href="${esc(l.link)}" target="_blank" rel="noopener">Open link: ${esc(new URL(l.link).host.replace(/^www\./, ''))}</a>`}
+          <div class="row"><span class="grow"></span><button class="ghost small" data-edit-lesson="${l.id}">Edit</button></div>
+        </div>`).join('')}</div>` : '<div class="card empty">No lessons yet. Add the first clip: the routine of the week, a step broken down, a warm-up.</div>'}`;
+  },
+
   leads() {
     const STAT = [['new', 'New'], ['called', 'Called'], ['trial', 'Trial booked'], ['attended', 'Trial attended'], ['joined', 'Joined'], ['lost', 'Not now']];
     const list = D.leads.filter(l => UI.leadFilter === 'all' || (UI.leadFilter === 'open' ? !['joined', 'lost'].includes(l.status) : l.status === UI.leadFilter));
@@ -583,6 +601,55 @@ function leadFunnel() {
   </div>`;
 }
 
+// Add or edit a lesson: a video file (uploaded to the "lessons" bucket) or a link.
+function lessonForm(l = {}) {
+  const editing = !!l.id;
+  const m = modal(`<form class="stack" id="lf">
+      <h2>${editing ? 'Edit lesson' : 'Add a lesson'}</h2>
+      <div><label>Title</label><input name="title" required maxlength="120" value="${esc(l.title || '')}" placeholder="Week 3 routine, slow"></div>
+      <div><label>For</label><select name="batch_id"><option value="">All batches</option>${D.batches.map(b => `<option value="${b.id}" ${l.batch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+      <div><label>Note (optional)</label><textarea name="note" maxlength="1000" placeholder="What to watch for">${esc(l.note || '')}</textarea></div>
+      ${editing ? (l.storage_path ? '<div class="small muted">Video uploaded. To change it, delete this lesson and add a new one.</div>' : `<div><label>Link</label><input name="link" type="url" value="${esc(l.link || '')}"></div>`)
+        : `<div><label>Video file (up to ${CONFIG.maxVideoMB} MB)</label><input name="file" type="file" accept="video/*"></div>
+      <div class="small muted center">or</div>
+      <div><label>Link (YouTube, Instagram, Google Drive)</label><input name="link" type="url" placeholder="https://youtu.be/…"></div>`}
+      <div class="bar" hidden><i style="width:0"></i></div>
+      <div class="err small" style="color:var(--bad)"></div>
+      <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
+    </form>`);
+  const form = m.el.querySelector('#lf');
+  const err = form.querySelector('.err');
+  form.querySelector('[data-del]')?.addEventListener('click', async () => {
+    if (!confirm(`Delete "${l.title}"? Families will not see it any more.`)) return;
+    try { await s.removeFile(l.storage_path, 'lessons').catch(() => {}); await s.remove('lessons', l.id); D.lessons = await s.list('lessons'); m.close(); render(); toast('Lesson deleted'); }
+    catch (e) { err.textContent = e.message; }
+  });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const file = form.elements.file?.files?.[0];
+    const link = (form.elements.link?.value || '').trim();
+    const row = { title: form.elements.title.value.trim(), note: form.elements.note.value.trim() || null, batch_id: form.elements.batch_id.value || null };
+    if (!row.title) return (err.textContent = 'Give the lesson a title.');
+    if (!editing && !file && !link) return (err.textContent = 'Choose a video file or paste a link.');
+    if (link && !/^https:\/\//.test(link)) return (err.textContent = 'The link must start with https://');
+    if (file && file.size > CONFIG.maxVideoMB * 1048576) return (err.textContent = `This video is ${Math.round(file.size / 1048576)} MB. The limit is ${CONFIG.maxVideoMB} MB: trim it, or upload it to YouTube (unlisted) and paste the link.`);
+    const btn = form.querySelector('[type=submit]'); btn.disabled = true; err.textContent = '';
+    try {
+      if (editing) await s.update('lessons', l.id, { ...row, ...(l.storage_path ? {} : { link: link || l.link }) });
+      else {
+        if (file) {
+          const bar = form.querySelector('.bar'); bar.hidden = false;
+          const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'mp4';
+          row.storage_path = await s.upload(file, `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`, p => { bar.firstElementChild.style.width = Math.round(p * 100) + '%'; }, 'lessons');
+        } else row.link = link;
+        await s.insert('lessons', row);
+      }
+      D.lessons = await s.list('lessons');
+      m.close(); render(); toast(editing ? 'Lesson saved' : 'Lesson added: families see it in Practice, under Learn');
+    } catch (e2) { btn.disabled = false; err.textContent = 'Could not save: ' + e2.message; }
+  };
+}
+
 async function showNotify() {
   const el = $('#notify-status');
   if (!el) return;
@@ -650,7 +717,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201629');
+  const { openCall } = await import('../lib/call.js?v=202612201632');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -924,7 +991,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201629')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201632')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -989,6 +1056,16 @@ async function onClick(e) {
     const l = D.leads.find(x => x.id === conv);
     const p = parents().find(pp => (l.email && pp.email === l.email.toLowerCase()) || (l.phone && pp.phone && pp.phone.replace(/\D/g, '').endsWith(l.phone.replace(/\D/g, '').slice(-10))));
     return studentForm({ name: (l.for_self ? l.name : l.child_name) || '', age: l.child_age, batch_id: batchById(l.preferred_batch) ? l.preferred_batch : '', parent_id: p?.id || '' }, l);
+  }
+  if (act === 'add-lesson') return lessonForm();
+  const el = d('data-edit-lesson');
+  if (el) return lessonForm(D.lessons.find(x => x.id === el));
+  const lp = d('data-lplay');
+  if (lp) {
+    const l = D.lessons.find(x => x.id === lp);
+    const url = await s.mediaUrl(l.storage_path, 'lessons').catch(() => '');
+    $('#lph-' + lp).outerHTML = url ? `<video src="${esc(url)}" controls autoplay playsinline></video>` : '<div class="ph">Video file not found</div>';
+    return;
   }
   if (act === 'add-batch') return batchForm();
   const eb = d('data-edit-batch');

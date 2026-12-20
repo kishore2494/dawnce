@@ -1,19 +1,19 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612201629';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201629';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612201629';
-import { CONFIG } from '../config.js?v=202612201629';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201629';
+import { store, isDemo } from '../lib/store.js?v=202612201632';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201632';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612201632';
+import { CONFIG } from '../config.js?v=202612201632';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201632';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612201629';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201629';
+} from '../lib/util.js?v=202612201632';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201632';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201629';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612201629';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201629';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201632';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612201632';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201632';
 
 useLang();
 const root = $('#root');
@@ -62,8 +62,8 @@ async function init() {
   startPush({
     store: s, lang: lang(), remind: remindersOn(),
     onJoin: id => joinFromRing(id),
-    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled' || d.type === 'soon') refreshCalls(); if (d.type === 'fee') refreshFees(); },
-    onOpen: what => { if (what === 'fees') openFees(); },
+    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled' || d.type === 'soon') refreshCalls(); if (d.type === 'fee') refreshFees(); if (d.type === 'news') s.list('lessons').then(r => { S.lessons = r; if (S.tab === 'practice') render(); }, () => {}); },
+    onOpen: what => { if (what === 'fees') openFees(); else if (what === 'practice') openLessons(); },
     onSaved: () => remind(), // the server sends reminders now: clear the phone's own
   });
   checkRing();
@@ -117,6 +117,12 @@ function feeDueCard() {
     <button data-act="pay">${t('fee.payAll', { amount: money(total) })}</button></div>`;
 }
 // A fee notification was tapped: show the Fees part of the Me tab.
+// A "new lesson" notification was tapped: Practice, with the lessons fetched fresh.
+async function openLessons() {
+  S.lessons = await s.list('lessons').catch(() => S.lessons || []);
+  S.tab = 'practice'; render(); window.scrollTo(0, 0);
+}
+
 function openFees() {
   S.tab = 'me'; render();
   requestAnimationFrame(() => document.getElementById('fees')?.scrollIntoView({ block: 'start' }));
@@ -151,7 +157,7 @@ async function loadData() {
   // One round of requests: the access rules already limit attendance, videos
   // and fees to this parent's children, so we need not wait for the child list.
   // (A slow phone on mobile data pays for every extra round trip.)
-  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites] = await Promise.all([
+  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons] = await Promise.all([
     s.list('students', { parent_id: uidMe }, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
     s.list('announcements'),
@@ -161,8 +167,10 @@ async function loadData() {
     s.list('fees', {}, { order: 'month' }),
     s.list('meetings', {}, { order: 'starts_at', asc: true }),
     s.list('meeting_invites', {}, { order: null }),
+    s.list('lessons').catch(() => []), // older backends have no lessons yet
   ]);
   setMeetings(meetings, invites);
+  S.lessons = lessons;
   S.students = students.filter(st => st.status !== 'left');
   S.batches = batches;
   S.settings = settings;
@@ -212,7 +220,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612201629').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612201632').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -230,7 +238,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612201629');
+  const { openCall } = await import('../lib/call.js?v=202612201632');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -356,6 +364,7 @@ const views = {
           <label class="btn ghost grow" style="margin:0">${t('practice.choose')}<input type="file" accept="video/*" class="hidden" data-pick></label>
         </div>
       </div>
+      ${learnList(st)}
       <h3 class="section">${t('practice.sent')}</h3>
       ${vids.length ? vids.map(v => `
         <div class="card video-item">
@@ -500,6 +509,8 @@ function bind() {
     }
     const play = tg.closest('[data-play]')?.dataset.play;
     if (play) return playVideo(play);
+    const lesson = tg.closest('[data-lesson]')?.dataset.lesson;
+    if (lesson) return playLesson(lesson);
     const act = tg.closest('[data-act]')?.dataset.act;
     if (act === 'checkin') return checkIn(tg.closest('button'));
     if (act === 'pay') return payFees();
@@ -513,7 +524,7 @@ function bind() {
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612201629');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612201632');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
@@ -583,7 +594,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612201629')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612201632')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
@@ -623,7 +634,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612201629');
+      const { celebrate } = await import('../lib/dancer.js?v=202612201632');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -631,6 +642,29 @@ async function sendVideo(file) {
       toast(t('toast.sendFail', { err: err.message }));
     }
   };
+}
+
+// "Learn": the coach's lesson clips for this child's batch (and for every batch).
+function learnList(st) {
+  const list = (S.lessons || []).filter(l => !l.batch_id || l.batch_id === st.batch_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  if (!list.length) return '';
+  return `<h3 class="section">${t('learn.title')}</h3>
+    ${list.slice(0, 12).map(l => `<div class="card video-item">
+      ${l.storage_path ? `<button class="play" data-lesson="${l.id}" aria-label="${t('practice.play')}">${iconPlay()}</button>`
+        : `<a class="play" href="${esc(l.link)}" target="_blank" rel="noopener" aria-label="${t('learn.open')}">${iconPlay()}</a>`}
+      <div class="grow"><b>${esc(l.title)}</b>
+        <div class="muted small">${fmtDate(l.created_at, { day: 'numeric', month: 'short' })}${l.link ? ' · ' + esc(new URL(l.link).host.replace(/^www\./, '').replace(/^m\./, '')) : ''}</div>
+        ${l.note ? `<div class="small" style="margin-top:4px">${esc(l.note)}</div>` : ''}</div>
+    </div>`).join('')}`;
+}
+
+async function playLesson(id) {
+  const l = S.lessons.find(x => x.id === id);
+  const url = await s.mediaUrl(l.storage_path, 'lessons').catch(() => '');
+  modal(`<h2>${esc(l.title)}</h2>
+    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : `<div class="empty">${t('play.cleared')}</div>`}
+    ${l.note ? `<p class="muted" style="margin-top:10px">${esc(l.note)}</p>` : ''}
+    <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
 }
 
 async function playVideo(id) {
@@ -644,7 +678,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612201629').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612201632').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {
