@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201331';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201331';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201331';
-import { CONFIG } from '../config.js?v=202612201331';
+import { store, isDemo } from '../lib/store.js?v=202612201431';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201431';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201431';
+import { CONFIG } from '../config.js?v=202612201431';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201331';
+} from '../lib/util.js?v=202612201431';
 
 const root = $('#root');
 const D = {}; // all data
@@ -36,20 +36,54 @@ async function init() {
   }
   D.session = sess;
   await loadAll();
-  window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); });
+  window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); else refreshPage(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPage(); });
   s.onMeetings(() => refreshCalls());
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('input', e => { if (e.target.dataset.ui === 'q') onChange(e); });
   render();
-  // Keep today's check-ins fresh while the dashboard or attendance page is open.
-  setInterval(async () => {
+  // Keep the open page fresh: check-ins, new practice videos and new trial leads
+  // arrive while the coach has the portal open all day.
+  setInterval(() => {
     if (document.hidden || $('.modal-back')) return;
     if (page() === 'calls') return refreshCalls();
-    if (!['dashboard', 'attendance'].includes(page())) return;
-    D.attendance = await s.list('attendance', {}, { order: 'date' });
-    render();
+    refreshPage();
   }, 30000);
+}
+
+// What families can change while the portal is open, per page.
+const LISTS = {
+  profiles: () => s.list('profiles', {}, { order: 'full_name', asc: true }),
+  students: () => s.list('students', {}, { order: 'name', asc: true }),
+  attendance: () => s.list('attendance', {}, { order: 'date' }),
+  videos: () => s.list('videos'),
+  leads: () => s.list('leads'),
+};
+const LIVE = {
+  dashboard: ['attendance', 'videos', 'leads', 'profiles', 'students'],
+  attendance: ['attendance'],
+  videos: ['videos', 'students'],
+  leads: ['leads'],
+  rewards: ['attendance', 'videos'],
+  families: ['profiles', 'students'],
+  students: ['profiles', 'students'],
+};
+let freshening = false;
+async function refreshPage() {
+  const keys = LIVE[page()];
+  if (!keys || freshening || document.hidden) return;
+  freshening = true;
+  try {
+    const rows = await Promise.all(keys.map(k => LISTS[k]()));
+    if (!keys.some((k, i) => JSON.stringify(rows[i]) !== JSON.stringify(D[k]))) return;
+    keys.forEach((k, i) => { D[k] = rows[i]; });
+    // Never redraw under the coach's hands: an open form, typing, a loaded video,
+    // or stars picked but not saved yet. The new rows show at the next redraw.
+    const busy = $('.modal-back') || root.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)
+      || root.querySelector('video, .vcard[data-stars]');
+    if (!busy) render();
+  } catch { /* offline for a moment: the next round tries again */ } finally { freshening = false; }
 }
 
 async function loadAll() {
@@ -501,7 +535,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201331');
+  const { openCall } = await import('../lib/call.js?v=202612201431');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -725,7 +759,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201331')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201431')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
