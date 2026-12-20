@@ -1,18 +1,18 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612201158';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201158';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612201158';
-import { CONFIG } from '../config.js?v=202612201158';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201158';
+import { store, isDemo } from '../lib/store.js?v=202612201321';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201321';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612201321';
+import { CONFIG } from '../config.js?v=202612201321';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201321';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612201158';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201158';
+} from '../lib/util.js?v=202612201321';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201321';
 
-import { startPush, stopPush, ringStatus, openRingSettings } from '../lib/push.js?v=202612201158';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201158';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201321';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201321';
 
 useLang();
 const root = $('#root');
@@ -44,9 +44,10 @@ async function init() {
   bind();
   remind();
   startPush({
-    store: s, lang: lang(),
+    store: s, lang: lang(), remind: remindersOn(),
     onJoin: id => joinFromRing(id),
-    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled') refreshCalls(); },
+    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled' || d.type === 'soon') refreshCalls(); },
+    onSaved: () => remind(), // the server sends reminders now: clear the phone's own
   });
   checkRing();
 }
@@ -68,11 +69,14 @@ async function checkRing() {
   if (S.ringOff && S.tab === 'me') render();
 }
 
-// Phone reminders for this family's batches (Android app only).
+// Phone reminders for this family's batches (Android app only). Once the
+// push token is saved the server sends them (supabase/remind.sql) and the
+// phone's own ones are cleared, so nobody gets two.
 function remind() {
+  const server = pushReady();
   const mine = S.batches.filter(b => b.active !== false && S.students.some(st => st.batch_id === b.id && st.status === 'active'));
-  scheduleReminders(mine, { openMin: S.settings.checkin_open_min ?? 30, programName: CONFIG.programName, timeZone: CONFIG.timeZone });
-  scheduleCallReminders(S.meetings, { timeZone: CONFIG.timeZone });
+  scheduleReminders(mine, { openMin: S.settings.checkin_open_min ?? 30, programName: CONFIG.programName, timeZone: CONFIG.timeZone, server });
+  scheduleCallReminders(S.meetings, { timeZone: CONFIG.timeZone, server });
 }
 
 function showAuth() {
@@ -147,7 +151,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612201158').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612201321').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -165,7 +169,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612201158');
+  const { openCall } = await import('../lib/call.js?v=202612201321');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -473,7 +477,7 @@ function bind() {
     (app.minimizeApp ? app.minimizeApp() : app.exitApp());
   });
   root.addEventListener('change', async e => {
-    if (e.target.matches('[data-remind]')) { setReminders(e.target.checked); remind(); toast(t(e.target.checked ? 'toast.remindOn' : 'toast.remindOff')); return; }
+    if (e.target.matches('[data-remind]')) { setReminders(e.target.checked); setPushRemind(s, e.target.checked); remind(); toast(t(e.target.checked ? 'toast.remindOn' : 'toast.remindOff')); return; }
     if (e.target.matches('[data-media]')) {
       const on = e.target.checked;
       try { S.session.profile = { ...S.session.profile, ...(await s.update('profiles', S.session.user.id, { media_ok: on })) }; toast(t(on ? 'toast.mediaOn' : 'toast.mediaOff')); }
@@ -499,7 +503,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612201158')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612201321')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
@@ -539,7 +543,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612201158');
+      const { celebrate } = await import('../lib/dancer.js?v=202612201321');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -560,7 +564,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612201158').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612201321').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {

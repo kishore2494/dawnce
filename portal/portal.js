@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201158';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201158';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201158';
-import { CONFIG } from '../config.js?v=202612201158';
+import { store, isDemo } from '../lib/store.js?v=202612201321';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201321';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201321';
+import { CONFIG } from '../config.js?v=202612201321';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201158';
+} from '../lib/util.js?v=202612201321';
 
 const root = $('#root');
 const D = {}; // all data
@@ -442,7 +442,7 @@ const pages = {
         <div class="grid2">${num('points_attendance', 'Per class attended')}${num('points_video', 'Per practice video')}</div>
         ${num('points_star', 'Per star from coach')}
         <h3 style="margin-top:20px">Check-in</h3>
-        ${num('checkin_open_min', 'Check-in opens this many minutes before class')}
+        ${num('checkin_open_min', 'Check-in opens this many minutes before class', 'Families with the Android app get a reminder on their phone at that moment, and 5 minutes before a video call.')}
         <h3 style="margin-top:20px">Video storage</h3>
         ${num('video_keep_days', 'Delete the file of a reviewed video after (days)')}
         <div class="muted small" style="margin-top:-6px">Stars and feedback are kept. <span id="usage">Checking space…</span></div>
@@ -501,7 +501,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201158');
+  const { openCall } = await import('../lib/call.js?v=202612201321');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -571,7 +571,7 @@ function callForm() {
   const soon = new Date(Date.now() + 3600e3).toISOString();
   const m = modal(`
     <h2>New video call</h2>
-    <p class="small muted" style="margin-top:-6px">Families with the Android app get a ring on their phone, even with the app closed.</p>
+    <p class="small muted" style="margin-top:-6px">Families with the Android app get a ring on their phone, even with the app closed, and a reminder 5 minutes before a call set for later.</p>
     <form class="stack" id="cf">
       <div><label>Title</label><input name="title" value="Video call" maxlength="80" required></div>
       <div><label>Who</label><div class="seg">${[['one', 'One child'], ['group', 'Several children'], ['batch', 'Whole batch']].map(([v, l], i) => `<label><input type="radio" name="who" value="${v}" ${i ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div></div>
@@ -725,7 +725,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201158')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201321')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
