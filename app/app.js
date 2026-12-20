@@ -1,19 +1,19 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612201642';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201642';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612201642';
-import { CONFIG } from '../config.js?v=202612201642';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201642';
+import { store, isDemo } from '../lib/store.js?v=202612201650';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201650';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612201650';
+import { CONFIG } from '../config.js?v=202612201650';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201650';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612201642';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201642';
+} from '../lib/util.js?v=202612201650';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201650';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201642';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612201642';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201642';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201650';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612201650';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201650';
 
 useLang();
 const root = $('#root');
@@ -220,7 +220,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612201642').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612201650').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -238,7 +238,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612201642');
+  const { openCall } = await import('../lib/call.js?v=202612201650');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -456,6 +456,7 @@ const views = {
         <div class="lang-row">${langSwitch('ghost wide')}</div>
       </div>
       <p class="small faint" style="text-align:center;margin-top:24px">${t('me.by', { program: esc(CONFIG.programName), brand: esc(CONFIG.brandName) })}${isDemo ? t('me.demo') : ''}</p>
+      <p class="small center" style="margin-top:8px"><a class="faint" href="../privacy/" target="_blank" rel="noopener">${t('privacy')}</a> · <button class="link small faint" data-act="delete-account">${t('del.link')}</button></p>
     `;
   },
 };
@@ -518,13 +519,14 @@ function bind() {
     if (rc) return showReceipt(rc);
     if (act === 'record') { const f = await openRecorder({ title: t('practice.whose', { name: child().name }) }); if (f) sendVideo(f); return; }
     if (act === 'signout') return signOut();
+    if (act === 'delete-account') return deleteAccountFlow();
     if (act === 'share-badge') {
       const st = child();
       const ms = monthStats(st.id, S.month, S.attendance, S.videos, S.settings);
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612201642');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612201650');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
@@ -594,7 +596,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612201642')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612201650')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
@@ -634,7 +636,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612201642');
+      const { celebrate } = await import('../lib/dancer.js?v=202612201650');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -678,7 +680,33 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612201642').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612201650').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+}
+
+// Google Play: a parent can delete their account from inside the app.
+function deleteAccountFlow() {
+  const m = modal(`<form class="stack" id="del-form">
+      <h2>${t('del.title')}</h2>
+      <p class="muted">${t('del.body')}</p>
+      <div><label>${t('del.confirm')}</label><input name="word" autocomplete="off" autocapitalize="characters"></div>
+      <div class="row"><button type="button" class="ghost grow" data-close>${t('cancel')}</button><button type="submit" class="grow danger" disabled>${t('del.go')}</button></div>
+    </form>`);
+  const f = m.el.querySelector('#del-form');
+  const go = f.querySelector('[type=submit]');
+  f.word.addEventListener('input', () => { go.disabled = f.word.value.trim().toUpperCase() !== 'DELETE'; });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    go.disabled = true;
+    try {
+      await stopPush(s).catch(() => {});
+      await s.deleteAccount();
+      localStorage.removeItem('dawnce-child');
+      m.close();
+      root.onclick = null;
+      root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center"><h2>${t('del.done')}</h2><button data-act="again">${t('auth.signIn')}</button></div></div>`;
+      root.querySelector('[data-act=again]').onclick = () => location.reload();
+    } catch (err) { go.disabled = false; toast(err.message); }
+  };
 }
 
 async function signOut() {
