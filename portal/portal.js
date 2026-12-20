@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201622';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201622';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201622';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201622';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201622';
-import { CONFIG } from '../config.js?v=202612201622';
+import { store, isDemo } from '../lib/store.js?v=202612201629';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201629';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201629';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201629';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201629';
+import { CONFIG } from '../config.js?v=202612201629';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201622';
+} from '../lib/util.js?v=202612201629';
 
 const root = $('#root');
 const D = {}; // all data
@@ -576,7 +576,7 @@ function leadFunnel() {
   const stay = old.filter(st => st.status === 'active').length;
   return `<div class="card funnel" style="margin-bottom:16px">
     <div class="row spread"><h3>How leads move on</h3>
-      <select data-ui="funnelDays">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months'], ['0', 'All time']].map(([v, t]) => `<option value="${v}" ${String(days) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <select data-ui="funnelDays" style="width:auto">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months'], ['0', 'All time']].map(([v, t]) => `<option value="${v}" ${String(days) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="kpis" style="margin-top:10px">${steps.map(([t, n], i) => `<div class="kpi"><span>${t}</span><b>${n}</b><span>${i ? pct(n) : 'trial requests'}</span></div>`).join('')}</div>
     <div class="small muted" style="margin-top:8px">${Object.entries(src).sort((a, b) => b[1][0] - a[1][0]).map(([k, [n, j]]) => `${esc(k)}: ${n} asked, ${j} joined`).join(' · ') || 'No leads in this period.'}</div>
     <div class="small muted">Still dancing 3 months after joining: <b>${old.length ? `${stay} of ${old.length} (${Math.round((stay / old.length) * 100)}%)` : 'nobody has been here 3 months yet'}</b>. "Not now" leads count only as asked.</div>
@@ -650,7 +650,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201622');
+  const { openCall } = await import('../lib/call.js?v=202612201629');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -924,7 +924,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201622')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201629')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
