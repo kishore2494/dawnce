@@ -1,12 +1,13 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201446';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201446';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201446';
-import { CONFIG } from '../config.js?v=202612201446';
+import { store, isDemo } from '../lib/store.js?v=202612201530';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201530';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201530';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201530';
+import { CONFIG } from '../config.js?v=202612201530';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201446';
+} from '../lib/util.js?v=202612201530';
 
 const root = $('#root');
 const D = {}; // all data
@@ -59,9 +60,11 @@ const LISTS = {
   attendance: () => s.list('attendance', {}, { order: 'date' }),
   videos: () => s.list('videos'),
   leads: () => s.list('leads'),
+  fees: () => s.list('fees', {}, { order: 'month' }),
 };
 const LIVE = {
-  dashboard: ['attendance', 'videos', 'leads', 'profiles', 'students'],
+  dashboard: ['attendance', 'videos', 'leads', 'profiles', 'students', 'fees'],
+  fees: ['fees', 'students', 'profiles'],
   attendance: ['attendance'],
   videos: ['videos', 'students'],
   leads: ['leads'],
@@ -117,7 +120,7 @@ function counts() {
     videos: D.videos.filter(v => v.status === 'submitted').length,
     leads: D.leads.filter(l => l.status === 'new').length,
     families: parents().filter(p => !D.students.some(st => st.parent_id === p.id)).length,
-    fees: D.fees.filter(f => f.month === m && f.status === 'due').length,
+    fees: D.fees.filter(f => feeState(f) === 'claimed' || (f.month === m && feeState(f) === 'overdue')).length,
     calls: D.meetings.filter(x => x.status === 'live').length,
   };
 }
@@ -140,7 +143,7 @@ function render() {
         <main class="main">${pages[p]()}</main>
       </div>
     </div>`;
-  if (p === 'settings') showUsage();
+  if (p === 'settings') { showUsage(); showPayKeys(); }
 }
 
 // ================= pages =================
@@ -404,28 +407,43 @@ const pages = {
   fees() {
     const m = UI.feeMonth;
     const rows = D.students.filter(st => st.status !== 'left').map(st => ({ st, fee: D.fees.find(f => f.student_id === st.id && f.month === m) }));
-    const paid = rows.filter(r => r.fee?.status === 'paid');
-    const due = rows.filter(r => r.fee?.status === 'due');
+    const by = k => rows.filter(r => r.fee && feeState(r.fee) === k);
+    const sum = list => money(list.reduce((n, r) => n + Number(r.fee.amount), 0));
     const missing = rows.filter(r => !r.fee && r.st.status === 'active');
+    const claims = D.fees.filter(f => feeState(f) === 'claimed').sort((a, b) => a.claimed_at.localeCompare(b.claimed_at));
+    const st8 = D.settings;
+    const how = st8.razorpay_key_id ? 'Online payment (Razorpay) is on.' : st8.upi_id ? `Parents pay by UPI to ${esc(st8.upi_id)} and tell you; confirm below.` : 'Online payment is off: parents pay you as usual. Turn it on in Settings.';
     return `
-      <div class="page-head"><h1>Fees</h1><div class="tools"><input type="month" data-ui="feeMonth" value="${m}">
-        ${missing.length ? `<button class="small" data-act="make-fees">Add ${fmtDate(m + '-01', { month: 'short' })} fees for ${missing.length} student${missing.length === 1 ? '' : 's'}</button>` : ''}</div></div>
+      <div class="page-head"><div><h1>Fees</h1><div class="muted small">${how} Fees are made on the 1st${st8.fee_auto ? '' : ' (off: use the button)'}, due on the ${ordinal(st8.fee_due_day || 5)}. Parents get reminders by push.</div></div>
+        <div class="tools"><input type="month" data-ui="feeMonth" value="${m}">
+        ${missing.length ? `<button class="small" data-act="make-fees">Add ${fmtDate(m + '-01', { month: 'short' })} fees for ${missing.length} student${missing.length === 1 ? '' : 's'}</button>` : ''}
+        <button class="ghost small" data-act="fees-csv">Export CSV</button></div></div>
+      ${claims.length ? `<div class="card claims" style="margin-bottom:16px"><h3>Parents say they paid (${claims.length})</h3>
+        <div class="muted small" style="margin-bottom:8px">Check your UPI app or bank, then confirm. The family gets a receipt by push.</div>
+        ${claims.map(f => { const st = studentById(f.student_id); return `<div class="item"><span class="grow"><b>${esc(st?.name || '?')}</b> · ${fmtMonth(f.month)} · <b>${money(f.amount)}</b>
+          <div class="small muted">${esc(parentById(st?.parent_id)?.full_name || '')} · said paid ${fmtWhen(f.claimed_at)}${f.claim_ref ? ` · ref <span class="mono">${esc(f.claim_ref)}</span>` : ''}</div></span>
+          <button class="small" data-confirm-fee="${f.id}">Confirm paid</button><button class="ghost small" data-reject-fee="${f.id}">Not received</button></div>`; }).join('')}</div>` : ''}
       <div class="kpis">
-        <div class="kpi"><span>Collected</span><b>${money(paid.reduce((n, r) => n + Number(r.fee.amount), 0))}</b><span>${paid.length} paid</span></div>
-        <div class="kpi"><span>Due</span><b>${money(due.reduce((n, r) => n + Number(r.fee.amount), 0))}</b><span>${due.length} not paid</span></div>
+        <div class="kpi"><span>Collected</span><b>${sum(by('paid'))}</b><span>${by('paid').length} paid</span></div>
+        <div class="kpi"><span>Due</span><b>${sum(by('due'))}</b><span>${by('due').length} not yet due</span></div>
+        <div class="kpi"><span>Overdue</span><b>${sum(by('overdue'))}</b><span>${by('overdue').length} late</span></div>
+        <div class="kpi"><span>To confirm</span><b>${sum(by('claimed'))}</b><span>${by('claimed').length} said paid</span></div>
       </div>
       <div class="table-wrap"><table class="t">
-        <thead><tr><th>Student</th><th>Parent</th><th>Amount</th><th>Status</th><th>Paid on</th><th></th></tr></thead>
+        <thead><tr><th>Student</th><th>Parent</th><th>Amount</th><th>Status</th><th>Paid</th><th></th></tr></thead>
         <tbody>${rows.map(({ st, fee }) => {
           const p = parentById(st.parent_id);
-          const remind = fee?.status === 'due' && p?.phone ? waLink(p.phone, `Hi ${firstName(p.full_name)}, a gentle reminder: ${st.name}'s ${CONFIG.programName} fee for ${fmtMonth(m)} (${money(fee.amount)}) is due. Thank you!`) : '';
+          const k = fee ? feeState(fee) : '';
+          const remind = (k === 'due' || k === 'overdue') && p?.phone ? waLink(p.phone, `Hi ${firstName(p.full_name)}, a gentle reminder: ${st.name}'s ${CONFIG.programName} fee for ${fmtMonth(m)} (${money(fee.amount)}) is due${fee.due_on ? ` on ${fmtDate(fee.due_on)}` : ''}. You can pay in the app under Me > Fees. Thank you!`) : '';
           return `<tr><td><b>${esc(st.name)}</b></td><td>${esc(p?.full_name || '-')}</td>
             <td>${fee ? money(fee.amount) : '<span class="faint">-</span>'}</td>
-            <td>${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status === 'paid' ? 'Paid' : 'Due'}</span>` : '<span class="faint">Not added</span>'}</td>
-            <td>${fee?.paid_on ? fmtDate(fee.paid_on) + (fee.method ? ` · ${esc(fee.method)}` : '') : ''}</td>
+            <td>${fee ? `<span class="pill ${PILL[k]}">${FEE_LABEL[k]}</span>${fee.due_on && (k === 'due' || k === 'overdue') ? `<div class="small faint">by ${fmtDate(fee.due_on)}</div>` : ''}` : '<span class="faint">Not added</span>'}</td>
+            <td>${fee?.paid_on ? fmtDate(fee.paid_on) + (fee.method ? ` · ${esc(fee.method)}` : '') + (fee.receipt_no ? `<div class="small faint mono">${esc(fee.receipt_no)}</div>` : '') : ''}</td>
             <td><div class="acts">${remind ? `<a class="btn ghost small" href="${esc(remind)}" target="_blank" rel="noopener">Remind</a>` : ''}
-              ${fee ? `<button class="small ${fee.status === 'paid' ? 'ghost' : ''}" data-fee="${fee.id}">${fee.status === 'paid' ? 'Edit' : 'Mark paid'}</button>` : `<button class="ghost small" data-newfee="${st.id}">Add fee</button>`}</div></td></tr>`;
-        }).join('') || '<tr><td colspan="6" class="empty">No students.</td></tr>'}</tbody></table></div>`;
+              ${fee?.status === 'paid' ? `<button class="ghost small" data-fee-receipt="${fee.id}">Receipt</button>` : ''}
+              ${fee ? `<button class="small ${fee.status === 'due' ? '' : 'ghost'}" data-fee="${fee.id}">${fee.status === 'due' ? 'Mark paid' : 'Edit'}</button>` : `<button class="ghost small" data-newfee="${st.id}">Add fee</button>`}</div></td></tr>`;
+        }).join('') || '<tr><td colspan="6" class="empty">No students.</td></tr>'}</tbody></table></div>
+      ${feeReport()}`;
   },
 
   rewards() {
@@ -468,7 +486,16 @@ const pages = {
       <form class="card stack" id="settings-form" style="max-width:640px">
         <div><label>Coach WhatsApp number</label><input name="coach_whatsapp" type="tel" value="${esc(x.coach_whatsapp)}" placeholder="10-digit number">
           <div class="small faint">Parents see a "Message the coach" button with this number.</div></div>
-        ${num('fee_monthly', 'Default monthly fee (₹)', 'Used when you add a month of fees.')}
+        <h3 style="margin-top:20px">Fees</h3>
+        ${num('fee_monthly', 'Default monthly fee (₹)', 'A batch or a child can have its own fee (Batches, Students).')}
+        <div class="grid2">${num('fee_due_day', 'Due on day of the month', '1 to 28. Reminders go out on the day fees are made, on the due day, then 3 and 7 days late.')}
+          <div><label class="tick" style="margin-top:26px"><input type="checkbox" name="fee_auto" ${x.fee_auto !== false ? 'checked' : ''}> <span>Make each month's fees on the 1st by themselves</span></label></div></div>
+        <div class="grid2"><div><label>Your UPI ID (for direct UPI payment)</label><input name="upi_id" value="${esc(x.upi_id || '')}" placeholder="name@okhdfcbank" pattern="^$|^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.]{2,}$">
+          <div class="small faint">Parents tap "Pay with a UPI app" and GPay, PhonePe or Paytm opens with the amount filled in. A business UPI ID (GPay for Business, PhonePe Business) works best.</div></div>
+          <div><label>Name on the UPI account</label><input name="upi_name" value="${esc(x.upi_name || '')}" maxlength="60"></div></div>
+        <div class="grid2"><div><label>Name on receipts</label><input name="studio_name" value="${esc(x.studio_name || '')}" maxlength="60"></div>
+          <div><label>Receipt number start</label><input name="receipt_prefix" value="${esc(x.receipt_prefix || 'DAW')}" maxlength="8" pattern="[A-Za-z0-9]{1,8}"></div></div>
+        <div><label>Address on receipts (optional)</label><input name="studio_address" value="${esc(x.studio_address || '')}" maxlength="140"></div>
         <h3 style="margin-top:20px">Badges (practice videos in a month)</h3>
         <div class="grid2">${num('badge_silver', 'Silver')}${num('badge_gold', 'Gold')}</div>
         ${num('badge_platinum', 'Platinum')}
@@ -482,6 +509,21 @@ const pages = {
         <div class="muted small" style="margin-top:-6px">Stars and feedback are kept. <span id="usage">Checking space…</span></div>
         <button type="submit">Save settings</button>
       </form>
+      <form class="card stack" id="pay-keys-form" style="max-width:640px;margin-top:14px">
+        <h3>Online payment (Razorpay)</h3>
+        <div class="small muted">Parents pay by UPI, card or netbanking inside the app, and the fee turns Paid by itself with a receipt. Razorpay charges a small fee on each payment.
+          <ol class="small" style="margin:8px 0 0 18px;padding:0">
+            <li>Sign up at razorpay.com with the studio's phone, and finish KYC (PAN and bank account) to take real money.</li>
+            <li>Razorpay Dashboard &gt; Account &amp; Settings &gt; API Keys: generate keys and paste both below.</li>
+            <li>Dashboard &gt; Webhooks &gt; Add: URL <b class="mono" style="word-break:break-all">${esc((s.functionsUrl || '') + 'pay?webhook=1')}</b>, events <i>payment.captured</i>, <i>order.paid</i>, <i>payment.failed</i>, and a secret of your choice; paste the same secret below.</li>
+          </ol></div>
+        <div id="pay-status" class="small muted">Checking…</div>
+        <div><label>Key ID</label><input name="key_id" value="${esc(x.razorpay_key_id || '')}" placeholder="rzp_live_… or rzp_test_…" pattern="^$|^rzp_(live|test)_[A-Za-z0-9]{8,}$"></div>
+        <div class="grid2"><div><label>Key secret</label><input name="key_secret" type="password" autocomplete="off" placeholder="leave empty to keep"></div>
+          <div><label>Webhook secret</label><input name="webhook_secret" type="password" autocomplete="off" placeholder="leave empty to keep"></div></div>
+        <div class="small faint">The secrets are stored on the server and can never be read back, not even here.</div>
+        <div class="row"><button type="button" class="ghost danger" data-act="pay-off">Turn off online payment</button><span class="grow"></span><button type="submit">Save payment keys</button></div>
+      </form>
       <div class="card" style="max-width:640px;margin-top:14px"><h3>Links to share</h3>
         <div class="stack small">
           <div>Parent app: <a href="../app/" target="_blank">${esc(new URL('../app/', location.href).href)}</a></div>
@@ -492,6 +534,19 @@ const pages = {
 };
 
 // Settings page: how full the video storage is (free plan: 1 GB; Pro: 100 GB).
+// Settings page: which Razorpay keys are saved (never their values).
+async function showPayKeys() {
+  const el = $('#pay-status');
+  if (!el) return;
+  try {
+    const k = await s.paymentKeysStatus();
+    const on = k.key_id && k.has_secret;
+    el.innerHTML = on
+      ? `<span class="pill ok">On</span> ${k.key_id.startsWith('rzp_test_') ? 'Test mode: no real money moves.' : 'Live: parents can pay online.'} ${k.has_webhook ? 'Webhook secret saved.' : '<b>Add the webhook secret</b> so payments made with the app closed still count.'}`
+      : '<span class="pill">Off</span> Parents see UPI or "pay the coach as usual" until keys are saved.';
+  } catch { el.textContent = ''; }
+}
+
 async function showUsage() {
   const el = $('#usage');
   if (!el) return;
@@ -535,7 +590,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201446');
+  const { openCall } = await import('../lib/call.js?v=202612201530');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -715,6 +770,40 @@ function attRow(st, b, date) {
     <span class="small muted">${a ? (a.method === 'self' ? 'Checked in ' + (a.checked_in_at ? new Date(a.checked_in_at).toLocaleTimeString('en-IN', { timeZone: CONFIG.timeZone, hour: 'numeric', minute: '2-digit' }) : '') : 'Marked by coach') : ''}</span></div>`;
 }
 
+// ================= fees helpers =================
+const FEE_LABEL = { paid: 'Paid', waived: 'Waived', claimed: 'Parent says paid', overdue: 'Overdue', due: 'Due' };
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+
+// Last 6 months: billed, collected, still to collect.
+function feeReport() {
+  const months = [];
+  for (let i = 5; i >= 0; i--) { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); months.push(d.toISOString().slice(0, 7)); }
+  const line = m => {
+    const fs = D.fees.filter(f => f.month === m && f.status !== 'waived');
+    const billed = fs.reduce((n, f) => n + Number(f.amount), 0);
+    const got = fs.filter(f => f.status === 'paid').reduce((n, f) => n + Number(f.amount), 0);
+    return { m, billed, got, left: billed - got, online: fs.filter(f => f.method === 'Online').length };
+  };
+  const L = months.map(line);
+  if (!L.some(x => x.billed)) return '';
+  return `<div class="card" style="margin-top:16px"><h3>Last 6 months</h3><div class="scroll-x"><table class="t">
+    <thead><tr><th>Month</th><th>Billed</th><th>Collected</th><th>Still due</th><th>Paid online</th></tr></thead>
+    <tbody>${L.map(x => `<tr><td>${fmtMonth(x.m)}</td><td>${money(x.billed)}</td><td>${money(x.got)}</td><td>${x.left ? `<b>${money(x.left)}</b>` : '-'}</td><td>${x.online || '-'}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+
+function feesCsv() {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['Month', 'Student', 'Batch', 'Parent', 'Phone', 'Amount', 'Status', 'Due on', 'Paid on', 'Method', 'Reference', 'Receipt', 'Note'];
+  const lines = [...D.fees].sort((a, b) => b.month.localeCompare(a.month)).map(f => {
+    const st = studentById(f.student_id); const p = parentById(st?.parent_id);
+    return [f.month, st?.name, batchById(st?.batch_id)?.name, p?.full_name, p?.phone, f.amount, FEE_LABEL[feeState(f)], f.due_on, f.paid_on, f.method, f.reference || f.claim_ref, f.receipt_no, f.note].map(q).join(',');
+  });
+  const blob = new Blob(['\ufeff' + [head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `dawnce-fees-${today()}.csv` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 // ================= actions =================
 
 async function togglePresent(studentId, date, batchId) {
@@ -759,7 +848,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201446')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201530')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -830,14 +919,37 @@ async function onClick(e) {
   if (eb) return batchForm(batchById(eb));
   if (act === 'add-lead') return leadForm();
   if (act === 'make-fees') {
-    const m = UI.feeMonth;
-    for (const st of active()) {
-      if (!D.fees.some(f => f.student_id === st.id && f.month === m)) {
-        D.fees.push(await s.insert('fees', { student_id: st.id, month: m, amount: Number(D.settings.fee_monthly || 0), status: 'due', paid_on: null, method: '' }));
-      }
-    }
-    toast('Fees added');
+    try {
+      const n = await s.makeMonthFees(UI.feeMonth);
+      D.fees = await s.list('fees', {}, { order: 'month' });
+      toast(n ? `${n} fee${n === 1 ? '' : 's'} added` : 'No fees to add: set a fee in Settings, or on the batch or child');
+    } catch (err) { toast('Could not add: ' + err.message); }
     return render();
+  }
+  if (act === 'fees-csv') return feesCsv();
+  if (act === 'pay-off') {
+    if (!confirm('Turn off online payment? Parents will see UPI or "pay the coach as usual".')) return;
+    try { await s.setPaymentKeys('', '', ''); D.settings = await s.getSettings(); toast('Online payment is off'); render(); } catch (err) { toast('Could not save: ' + err.message); }
+    return;
+  }
+  const cf = d('data-confirm-fee');
+  if (cf) {
+    const f = D.fees.find(x => x.id === cf);
+    try { Object.assign(f, await s.update('fees', f.id, { status: 'paid', method: 'UPI', paid_on: today(), reference: f.claim_ref || null })); toast(`Confirmed. Receipt ${f.receipt_no || ''} sent.`); } catch (err) { toast('Could not save: ' + err.message); }
+    return render();
+  }
+  const rj = d('data-reject-fee');
+  if (rj) {
+    const f = D.fees.find(x => x.id === rj);
+    if (!confirm('Tell the family the payment was not found?')) return;
+    try { Object.assign(f, await s.update('fees', f.id, { claimed_at: null })); toast('The family was told.'); } catch (err) { toast('Could not save: ' + err.message); }
+    return render();
+  }
+  const fr = d('data-fee-receipt');
+  if (fr) {
+    const f = D.fees.find(x => x.id === fr);
+    const st = studentById(f.student_id);
+    return openReceipt(f, { parentName: parentById(st?.parent_id)?.full_name || '', studentName: st?.name || '', settings: D.settings });
   }
   const fee = d('data-fee');
   if (fee) { const f = D.fees.find(x => x.id === fee); return feeForm(f, f.status === 'due'); }
@@ -880,9 +992,20 @@ root.addEventListener('submit', async e => {
     toast('Posted');
     render();
   }
+  if (e.target.id === 'pay-keys-form') {
+    const f = formData(e.target);
+    try {
+      await s.setPaymentKeys(f.key_id, f.key_secret || null, f.webhook_secret || null);
+      D.settings = await s.getSettings();
+      toast('Payment keys saved');
+      render();
+    } catch (err) { toast('Could not save: ' + err.message); }
+    return;
+  }
   if (e.target.id === 'settings-form') {
     const f = formData(e.target);
-    await s.saveSettings(f);
+    if (f.fee_due_day != null && (f.fee_due_day < 1 || f.fee_due_day > 28)) return toast('The due day must be from 1 to 28.');
+    try { await s.saveSettings(f); } catch (err) { return toast('Could not save: ' + err.message); }
     D.settings = await s.getSettings();
     setCheckinOpen(D.settings.checkin_open_min);
     toast('Settings saved');
@@ -899,6 +1022,8 @@ function studentForm(st = {}, fromLead = null) {
     <form class="stack" id="sf">
       <div class="grid2"><div><label>Child's name</label><input name="name" required value="${esc(st.name || '')}"></div>
         <div><label>Age</label><input name="age" type="number" min="3" max="80" data-num value="${esc(st.age ?? '')}"></div></div>
+      <div><label>Monthly fee for this child (₹, optional)</label><input name="fee" type="number" min="0" data-num value="${esc(st.fee ?? '')}" placeholder="Default: batch or Settings">
+        <div class="small faint">For a sibling discount or a special rate. Leave empty to use the batch fee.</div></div>
       <div><label>Batch</label><select name="batch_id"><option value="">No batch yet</option>${D.batches.map(b => `<option value="${b.id}" ${b.id === st.batch_id ? 'selected' : ''}>${esc(b.name)} · ${fmtTime(b.start_time)}</option>`).join('')}</select></div>
       <div><label>Parent account</label><select name="parent_id"><option value="">Not signed up yet</option>${parents().map(p => `<option value="${p.id}" ${p.id === st.parent_id ? 'selected' : ''}>${esc(p.full_name || p.email)} · ${esc(p.phone || p.email)}</option>`).join('')}</select>
         <div class="small faint">The parent creates an account in the app first. Then pick it here to link the child.</div></div>
@@ -949,6 +1074,8 @@ function batchForm(b = {}) {
       <div class="grid2"><div><label>Where</label><select name="mode"><option value="online" ${b.mode !== 'offline' ? 'selected' : ''}>Online</option><option value="offline" ${b.mode === 'offline' ? 'selected' : ''}>In studio</option></select></div>
         <div><label>Studio address (in studio)</label><input name="location" value="${esc(b.location || '')}"></div></div>
       <div><label>Class link (Google Meet or Zoom)</label><input name="meet_url" type="url" value="${esc(b.meet_url || '')}" placeholder="https://meet.google.com/…"></div>
+      <div><label>Monthly fee for this batch (₹)</label><input name="fee" type="number" min="0" data-num value="${esc(b.fee ?? '')}" placeholder="Default: ${esc(money(D.settings.fee_monthly || 0))}">
+        <div class="small faint">Leave empty to use the default fee from Settings.</div></div>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="active" style="width:auto;min-height:0" ${b.active === false ? '' : 'checked'}> Batch is running</label>
       <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
@@ -1000,16 +1127,19 @@ function feeForm(fee, markPaid = false) {
     <h2>${esc(st?.name || '')} · ${fmtMonth(fee.month)}</h2>
     <form class="stack" id="ff">
       <div class="grid2"><div><label>Amount (₹)</label><input name="amount" type="number" data-num min="0" value="${esc(fee.amount ?? '')}"></div>
-        <div><label>Status</label><select name="status"><option value="paid" ${paid ? 'selected' : ''}>Paid</option><option value="due" ${paid ? '' : 'selected'}>Due</option></select></div></div>
+        <div><label>Status</label><select name="status"><option value="paid" ${paid ? 'selected' : ''}>Paid</option><option value="due" ${!paid && fee.status !== 'waived' ? 'selected' : ''}>Due</option><option value="waived" ${!markPaid && fee.status === 'waived' ? 'selected' : ''}>Waived (no fee this month)</option></select></div></div>
       <div class="grid2"><div><label>Paid on</label><input type="date" name="paid_on" value="${esc(fee.paid_on || today())}"></div>
         <div><label>Method</label><select name="method">${['UPI', 'Cash', 'Bank transfer', 'Card', ''].map(x => `<option value="${x}" ${x === (fee.method || 'UPI') ? 'selected' : ''}>${x || 'Other'}</option>`).join('')}</select></div></div>
+      <div class="grid2"><div><label>Reference (UPI ref, cheque no.)</label><input name="reference" maxlength="60" value="${esc(fee.reference || fee.claim_ref || '')}"></div>
+        <div><label>Note</label><input name="note" maxlength="120" value="${esc(fee.note || '')}"></div></div>
+      ${fee.receipt_no ? `<div class="small muted">Receipt ${esc(fee.receipt_no)}</div>` : ''}
       <div class="row">${fee.id ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
   const form = m.el.querySelector('#ff');
   form.onsubmit = async e => {
     e.preventDefault();
     const f = formData(form);
-    const row = { amount: f.amount || 0, status: f.status, paid_on: f.status === 'paid' ? f.paid_on : null, method: f.status === 'paid' ? f.method : '' };
+    const row = { amount: f.amount || 0, status: f.status, paid_on: f.status === 'paid' ? f.paid_on : null, method: f.status === 'paid' ? f.method : '', reference: f.reference || null, note: f.note || null };
     try {
       if (fee.id) Object.assign(fee, await s.update('fees', fee.id, row));
       else D.fees.push(await s.insert('fees', { student_id: fee.student_id, month: fee.month, ...row }));

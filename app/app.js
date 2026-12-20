@@ -1,18 +1,19 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612201446';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201446';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612201446';
-import { CONFIG } from '../config.js?v=202612201446';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201446';
+import { store, isDemo } from '../lib/store.js?v=202612201530';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201530';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612201530';
+import { CONFIG } from '../config.js?v=202612201530';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201530';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612201446';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201446';
+} from '../lib/util.js?v=202612201530';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201530';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201446';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201446';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201530';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612201530';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201530';
 
 useLang();
 const root = $('#root');
@@ -46,7 +47,8 @@ async function init() {
   startPush({
     store: s, lang: lang(), remind: remindersOn(),
     onJoin: id => joinFromRing(id),
-    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled' || d.type === 'soon') refreshCalls(); },
+    onPush: d => { if (d.type === 'call' || d.type === 'end' || d.type === 'scheduled' || d.type === 'soon') refreshCalls(); if (d.type === 'fee') refreshFees(); },
+    onOpen: what => { if (what === 'fees') openFees(); },
     onSaved: () => remind(), // the server sends reminders now: clear the phone's own
   });
   checkRing();
@@ -60,6 +62,50 @@ async function joinFromRing(id) {
   if (!m) return toast(t('call.ended'));
   if (S.tab !== 'today') { S.tab = 'today'; render(); }
   joinCall(id);
+}
+
+// ---------- fees ----------
+const feeCtx = () => ({ store: s, settings: S.settings, students: S.students, onDone: refreshFees });
+async function refreshFees() {
+  try {
+    const ids = new Set(S.students.map(st => st.id));
+    S.fees = (await s.list('fees', {}, { order: 'month' })).filter(f => ids.has(f.student_id));
+    render();
+  } catch { /* offline: the next load shows it */ }
+}
+function payFees() {
+  const due = payable(S.fees);
+  if (due.length) openPay(due, feeCtx());
+}
+function showReceipt(id) {
+  const f = S.fees.find(x => x.id === id);
+  if (!f) return;
+  const st = S.students.find(x => x.id === f.student_id);
+  openReceipt(f, { parentName: S.session.profile?.full_name || '', studentName: st?.name || '', settings: S.settings });
+}
+const feeWhat = list => [...new Set(list.map(f => fmtMonth(f.month)))].join(', ');
+// Today: a line at the top when a fee is due (and not already reported as paid).
+function feeBanner() {
+  const due = payable(S.fees);
+  if (!due.length) return '';
+  const total = due.reduce((n, f) => n + Number(f.amount), 0);
+  const late = due.some(f => feeState(f) === 'overdue');
+  return `<div class="card fee-banner ${late ? 'late' : ''}"><div class="grow"><b>${t('fee.banner', { what: feeWhat(due), amount: money(total) })}</b>
+    <div class="small muted">${late ? t('fee.state.overdue') : t('fee.dueBy', { date: fmtDate(due[0].due_on || today()) })}</div></div>
+    <button class="small" data-act="pay">${t('fee.payNow')}</button></div>`;
+}
+function feeDueCard() {
+  const due = payable(S.fees);
+  if (!due.length) return '';
+  const total = due.reduce((n, f) => n + Number(f.amount), 0);
+  return `<div class="card fee-banner"><div class="grow"><b>${money(total)}</b><div class="small muted">${feeWhat(due)}</div></div>
+    <button data-act="pay">${t('fee.payAll', { amount: money(total) })}</button></div>`;
+}
+// A fee notification was tapped: show the Fees part of the Me tab.
+function openFees() {
+  S.tab = 'me'; render();
+  requestAnimationFrame(() => document.getElementById('fees')?.scrollIntoView({ block: 'start' }));
+  refreshFees();
 }
 
 // Me tab: say so when this phone cannot ring for calls.
@@ -151,7 +197,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612201446').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612201530').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -169,7 +215,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612201446');
+  const { openCall } = await import('../lib/call.js?v=202612201530');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -258,6 +304,7 @@ const views = {
 
     return `
       ${callCards()}
+      ${feeBanner()}
       ${childSwitcher()}
       <div class="hello"><div class="muted small">${greet}</div><h1 class="serif big">${esc(st.name)}</h1></div>
       ${classCard}
@@ -360,13 +407,15 @@ const views = {
           <div class="avatar">${esc(initials(st.name))}</div>
           <div class="grow"><b>${esc(st.name)}</b>${st.age ? `<span class="muted"> · ${t('me.age', { n: st.age })}</span>` : ''}
             <div class="muted small">${b ? `${esc(b.name)} · ${fmtDays(b.days)} · ${fmtTime(b.start_time)}` : t('me.noBatch')}</div></div>
-          ${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status === 'paid' ? t('fee.paid') : t('fee.dueAmount', { amount: money(fee.amount) })}</span>` : ''}
+          ${fee ? `<span class="pill ${PILL[feeState(fee)]}">${feeState(fee) === 'paid' ? t('fee.paid') : feeState(fee) === 'waived' ? feeLabel(fee) : t('fee.dueAmount', { amount: money(fee.amount) })}</span>` : ''}
         </div>`;
       }).join('')}
-      <h3 class="section">${t('me.fees')}</h3>
-      <div class="card">${S.fees.length ? `<table class="mini"><tbody>${[...S.fees].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 12).map(f => `
-        <tr><td>${fmtMonth(f.month)}</td><td>${esc(S.students.find(st => st.id === f.student_id)?.name || '')}</td><td>${money(f.amount)}</td>
-        <td><span class="pill ${f.status === 'paid' ? 'ok' : 'warn'}">${f.status === 'paid' ? t('fee.paid') : t('fee.due')}</span></td></tr>`).join('')}</tbody></table>` : `<div class="muted">${t('me.noFees')}</div>`}</div>
+      <h3 class="section" id="fees">${t('me.fees')}</h3>
+      ${feeDueCard()}
+      <div class="card">${S.fees.length ? `<table class="mini fees-t"><tbody>${[...S.fees].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 24).map(f => `
+        <tr><td>${fmtMonth(f.month)}<div class="small faint">${esc((S.students.find(st => st.id === f.student_id)?.name || '').split(' ')[0])}</div></td><td>${money(f.amount)}</td>
+        <td class="r"><span class="pill ${PILL[feeState(f)]}">${feeLabel(f)}</span>${f.status === 'paid' && f.receipt_no ? `<div><button class="link small" data-receipt="${f.id}">${t('fee.receipt')}</button></div>` : ''}</td></tr>`).join('')}</tbody></table>
+        ${S.fees.some(f => feeState(f) === 'claimed') ? `<div class="small muted" style="margin-top:8px">${t('fee.claimedNote')}</div>` : ''}` : `<div class="muted">${t('me.noFees')}</div>`}</div>
       <h3 class="section">${t('me.privacy')}</h3>
       <div class="card stack">
         <div class="small muted">${p.consent_at ? t('me.agreed', { date: fmtDate(p.consent_at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) }) : t('me.privacyInfo')}</div>
@@ -437,6 +486,9 @@ function bind() {
     if (play) return playVideo(play);
     const act = tg.closest('[data-act]')?.dataset.act;
     if (act === 'checkin') return checkIn(tg.closest('button'));
+    if (act === 'pay') return payFees();
+    const rc = tg.closest('[data-receipt]')?.dataset.receipt;
+    if (rc) return showReceipt(rc);
     if (act === 'record') { const f = await openRecorder({ title: t('practice.whose', { name: child().name }) }); if (f) sendVideo(f); return; }
     if (act === 'signout') return signOut();
     if (act === 'ring-fix') { openRingSettings(); S.ringOff = false; return; }
@@ -503,7 +555,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612201446')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612201530')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
@@ -543,7 +595,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612201446');
+      const { celebrate } = await import('../lib/dancer.js?v=202612201530');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -564,7 +616,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612201446').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612201530').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 async function signOut() {

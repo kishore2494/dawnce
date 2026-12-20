@@ -65,6 +65,25 @@ textarea { min-height: 84px; resize: vertical; }
 .pill.warn { color: var(--warn); border-color: #4d4020; }
 .pill.bad { color: var(--bad); border-color: #4d2424; }
 .pill.solid { background: var(--text); color: #000; border-color: var(--text); }
+.pill.info { color: #8ab4f8; border-color: #23344d; }
+.pill.faint { color: var(--faint, #777); }
+/* fees and receipts (lib/payfees.js), shared by the app and the portal */
+.r { text-align: right; }
+.mono { font-family: ui-monospace, Menlo, monospace; letter-spacing: .02em; }
+.center { text-align: center; }
+.receipt .r-head { margin-bottom: 10px; }
+.receipt .r-head b { font-size: 26px; font-weight: 400; }
+.receipt h2 { margin: 6px 0 10px; }
+.receipt table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.receipt td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.receipt tr.total td { border-bottom: 0; font-size: 17px; padding-top: 12px; }
+@media print {
+  body > *:not(.modal-back), .no-print { display: none !important; }
+  .modal-back { position: static !important; background: none !important; }
+  .modal { box-shadow: none !important; border: 0 !important; max-width: none !important; color: #000; background: #fff; }
+  .receipt td { border-color: #ccc; }
+  .receipt .muted, .receipt .faint { color: #555 !important; }
+}
 .avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--panel-2); border: 1px solid var(--line); font-weight: 700; font-size: 13px; flex: none; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
 .badge-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }

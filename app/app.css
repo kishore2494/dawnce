@@ -123,3 +123,10 @@ table.mini tr:last-child td { border-bottom: 0; }
 /* Me tab: this phone cannot ring for video calls */
 .ring-off { display: flex; gap: 12px; align-items: center; border: 1px solid rgba(245, 158, 11, .5); }
 .ring-off > div { flex: 1; font-size: 14px; }
+
+/* fee due line (Today and Me) */
+.fee-banner { display: flex; align-items: center; gap: 12px; border-color: #4d4020; }
+.fee-banner.late { border-color: #4d2424; }
+.fee-banner button { flex: none; }
+.pay-items td { padding: 6px 4px; }
+.fees-t td { vertical-align: top; }
