@@ -1,12 +1,12 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201122';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201122';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201122';
-import { CONFIG } from '../config.js?v=202612201122';
+import { store, isDemo } from '../lib/store.js?v=202612201158';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201158';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201158';
+import { CONFIG } from '../config.js?v=202612201158';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201122';
+} from '../lib/util.js?v=202612201158';
 
 const root = $('#root');
 const D = {}; // all data
@@ -501,7 +501,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201122');
+  const { openCall } = await import('../lib/call.js?v=202612201158');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -571,6 +571,7 @@ function callForm() {
   const soon = new Date(Date.now() + 3600e3).toISOString();
   const m = modal(`
     <h2>New video call</h2>
+    <p class="small muted" style="margin-top:-6px">Families with the Android app get a ring on their phone, even with the app closed.</p>
     <form class="stack" id="cf">
       <div><label>Title</label><input name="title" value="Video call" maxlength="80" required></div>
       <div><label>Who</label><div class="seg">${[['one', 'One child'], ['group', 'Several children'], ['batch', 'Whole batch']].map(([v, l], i) => `<label><input type="radio" name="who" value="${v}" ${i ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div></div>
@@ -724,7 +725,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201122')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201158')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
