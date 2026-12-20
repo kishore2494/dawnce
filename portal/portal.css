@@ -10,7 +10,10 @@
 .nav.on { background: var(--text); color: #000; }
 .nav .count { margin-left: auto; font-size: 11px; background: var(--panel-2); color: var(--text); border-radius: 99px; padding: 1px 7px; }
 .nav.on .count { background: #000; color: #fff; }
-.side .foot { margin-top: auto; padding: 14px 8px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.side .foot { margin-top: auto; padding: 12px 8px 4px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+/* Sign out stays in view when the page list is taller than the screen (13 pages on a small phone). */
+.side .foot { position: sticky; bottom: 0; background: #050505; }
+.side { padding-bottom: 8px; }
 .shell > * { min-width: 0; }
 .main { padding: 26px 30px 60px; min-width: 0; }
 .topbar { display: none; }
