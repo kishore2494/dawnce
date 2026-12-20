@@ -14,4 +14,6 @@ export const CONFIG = {
   brandName: 'Locker Tamizh',
   timeZone: 'Asia/Kolkata',
   maxVideoMB: 60,
+  // Web push to the coach portal: the public half of the VAPID pair (the private half is a server secret).
+  vapidPublicKey: 'BE481Kht0tPCazS3x_UweqYQhI1q1PXGIPDbOgIOhT3_RREDQpkZV_2_OMEvD6EE6yQR1w-mNvODhAfD8prqLZQ',
 };

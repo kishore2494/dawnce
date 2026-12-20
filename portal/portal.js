@@ -1,13 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201607';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201607';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201607';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201607';
-import { CONFIG } from '../config.js?v=202612201607';
+import { store, isDemo } from '../lib/store.js?v=202612201613';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201613';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201613';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201613';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201613';
+import { CONFIG } from '../config.js?v=202612201613';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201607';
+} from '../lib/util.js?v=202612201613';
 
 const root = $('#root');
 const D = {}; // all data
@@ -53,6 +54,7 @@ async function init() {
   window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); else refreshPage(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPage(); });
   window.addEventListener('focus', () => refreshPage()); // back from another window
+  if (!isDemo) startWebPush(s, () => refreshPage()); // a notification came: fetch the news
   s.onMeetings(() => refreshCalls());
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
@@ -157,7 +159,7 @@ function render() {
         <main class="main">${pages[p]()}</main>
       </div>
     </div>`;
-  if (p === 'settings') { showUsage(); showPayKeys(); }
+  if (p === 'settings') { showUsage(); showPayKeys(); showNotify(); }
 }
 
 // ================= pages =================
@@ -188,6 +190,9 @@ const pages = {
 
     return `
       <div class="page-head"><div><div class="muted">${fmtDate(t, { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Good ${greeting()}, ${esc(firstName(D.session.profile.full_name) || 'Coach')}</h1></div></div>
+      ${!isDemo && webPushSupported() && Notification.permission === 'default' && !localStorage.getItem('dawnce-notify-later') ? `<div class="card row notify-nudge" style="margin-bottom:16px;align-items:center;gap:12px">
+        <div class="grow"><b>Get a notification</b> for new trial requests, payments and practice videos, even with the portal closed.</div>
+        <button data-act="notify-on">Turn on</button><button class="ghost" data-act="notify-later">Not now</button></div>` : ''}
       <div class="kpis">
         <a class="kpi" href="#students"><span>Active students</span><b>${active().length}</b><span>${D.batches.filter(b => b.active !== false).length} batches</span></a>
         <a class="kpi" href="#attendance"><span>Checked in today</span><b>${presentToday.length}<small class="muted" style="font-size:20px">/${expected.length}</small></b><span>${todays.length ? todays.map(b => esc(b.name)).join(', ') : 'No class today'}</span></a>
@@ -523,6 +528,11 @@ const pages = {
         <div class="muted small" style="margin-top:-6px">Stars and feedback are kept. <span id="usage">Checking space…</span></div>
         <button type="submit">Save settings</button>
       </form>
+      <div class="card stack" style="max-width:640px;margin-top:14px">
+        <h3>Notifications on this device</h3>
+        <div class="small muted">A notification on this laptop or phone for a new trial request, a parent's "I've paid", an online payment and a new practice video, even with the portal closed. Turn it on in each browser you use.</div>
+        <div id="notify-status" class="row" style="align-items:center;gap:10px"><span class="muted small">Checking…</span></div>
+      </div>
       <form class="card stack" id="pay-keys-form" style="max-width:640px;margin-top:14px">
         <h3>Online payment (Razorpay)</h3>
         <div class="small muted">Parents pay by UPI, card or netbanking inside the app, and the fee turns Paid by itself with a receipt. Razorpay charges a small fee on each payment.
@@ -549,6 +559,18 @@ const pages = {
 
 // Settings page: how full the video storage is (free plan: 1 GB; Pro: 100 GB).
 // Settings page: which Razorpay keys are saved (never their values).
+async function showNotify() {
+  const el = $('#notify-status');
+  if (!el) return;
+  const st = await webPushState().catch(() => 'off');
+  el.innerHTML = {
+    on: '<span class="pill ok">On</span><span class="small grow">This browser gets notifications.</span><button class="ghost" data-act="notify-off">Turn off</button><button class="ghost" data-act="notify-test">Send a test</button>',
+    off: '<span class="pill">Off</span><span class="grow"></span><button data-act="notify-on">Turn on notifications</button>',
+    blocked: '<span class="pill bad">Blocked</span><span class="small grow">This browser blocks notifications from this site. Allow them in the address bar (the icon left of the address), then reload.</span>',
+    unsupported: '<span class="pill">Not here</span><span class="small grow">This browser cannot show notifications from the portal. Use Chrome, Edge or Firefox; on an iPhone, add the portal to the home screen first.</span>',
+  }[st];
+}
+
 async function showPayKeys() {
   const el = $('#pay-status');
   if (!el) return;
@@ -604,7 +626,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201607');
+  const { openCall } = await import('../lib/call.js?v=202612201613');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -839,7 +861,23 @@ async function onClick(e) {
   const act = d('data-act');
   if (act === 'menu') return $('#shell').classList.toggle('open');
   if (t.closest('.nav')) $('#shell')?.classList.remove('open');
-  if (act === 'signout') { await s.signOut(); return location.reload(); }
+  if (act === 'signout') { await disableWebPush(s).catch(() => {}); await s.signOut(); return location.reload(); }
+  if (act === 'notify-later') { localStorage.setItem('dawnce-notify-later', '1'); return render(); }
+  if (act === 'notify-on') {
+    t.disabled = true;
+    try {
+      const st = await enableWebPush(s);
+      toast(st === 'on' ? 'Notifications are on for this browser' : st === 'blocked' ? 'Notifications are blocked: allow them in the address bar' : 'Notifications stay off');
+    } catch (err) { toast('Could not turn on: ' + err.message); }
+    localStorage.setItem('dawnce-notify-later', '1');
+    return page() === 'settings' ? showNotify() : render();
+  }
+  if (act === 'notify-off') { await disableWebPush(s); toast('Notifications are off for this browser'); return showNotify(); }
+  if (act === 'notify-test') {
+    const r = await navigator.serviceWorker.getRegistration('sw.js');
+    await r?.showNotification('Dawnce: notifications work', { body: 'New trial requests, payments and videos will show like this.', icon: '../assets/icon-192.png' });
+    return;
+  }
   if (act === 'demo-reset') { await s.reset(); return location.reload(); }
 
   const tick = d('data-tick');
@@ -862,7 +900,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201607')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201613')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
