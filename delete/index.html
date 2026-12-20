@@ -7,7 +7,7 @@
   <title>Delete your Dawnce account · Locker Tamizh</title>
   <meta name="description" content="Delete your Dawnce parent account and your children's practice videos.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612201652">
+  <link rel="stylesheet" href="../styles/base.css?v=202612201657">
   <style>
     .wrap { max-width: 560px; margin: 0 auto; padding: 32px 18px 60px; }
     .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
@@ -17,12 +17,14 @@
     #box { margin-top: 26px; }
     /* The shared sign-in box, cut down to just email + password here. */
     #box .auth { min-height: 0; display: block; padding: 18px 0 0; border-top: 1px solid var(--line); }
-    #box .auth-box { width: min(400px, 100%); }
+    #box .auth-box { width: min(400px, 100%); margin: 0; }
+    #box .auth .switch [data-act=up] { display: none; }
     #box .auth-dancer, #box .auth-logo, #box .auth-lang, #box .auth h1, #box .demo-try, #box .demo-bar { display: none; }
     #box .auth .tag { text-align: left; margin-bottom: 16px; color: var(--text); font-weight: 600; font-size: 0; }
     #box .auth .tag::after { content: 'Sign in to the account you want to delete'; font-size: 16px; }
     #box .auth .switch { text-align: left; font-size: 0; }
     #box .auth .switch div button { font-size: 14px; padding-left: 0; }
+    #box .auth .tag::after, #box .auth .switch div button { white-space: nowrap; }
   </style>
 </head>
 <body>
