@@ -1,13 +1,13 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201606';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201606';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201606';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201606';
-import { CONFIG } from '../config.js?v=202612201606';
+import { store, isDemo } from '../lib/store.js?v=202612201607';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201607';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201607';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201607';
+import { CONFIG } from '../config.js?v=202612201607';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201606';
+} from '../lib/util.js?v=202612201607';
 
 const root = $('#root');
 const D = {}; // all data
@@ -22,9 +22,22 @@ const PAGES = [
 
 init();
 
+// The portal could not start: the sign-in ran out, or there is no internet.
+async function startFailed(err) {
+  if (/permission denied|jwt|not authenticated|401/i.test(err?.message || '')) {
+    await s.signOut().catch(() => {});
+    toast('Please sign in again.');
+    return authScreen(root, s, { audience: 'coach', demoEmail: DEMO_COACH, onDone: () => location.reload() });
+  }
+  root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
+    <p>No internet connection, or the server did not answer.</p><button id="retry">Try again</button></div></div>`;
+  $('#retry').onclick = () => location.reload();
+}
+
 async function init() {
   s = await store();
-  const sess = await s.session();
+  let sess;
+  try { sess = await s.session(); } catch (err) { return startFailed(err); }
   if (!sess) return authScreen(root, s, { audience: 'coach', demoEmail: DEMO_COACH, onDone: () => location.reload() });
   if (sess.profile?.role !== 'coach') {
     root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
@@ -36,7 +49,7 @@ async function init() {
     return;
   }
   D.session = sess;
-  await loadAll();
+  try { await loadAll(); } catch (err) { return startFailed(err); }
   window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); else refreshPage(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPage(); });
   window.addEventListener('focus', () => refreshPage()); // back from another window
@@ -591,7 +604,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201606');
+  const { openCall } = await import('../lib/call.js?v=202612201607');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -849,7 +862,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201606')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201607')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
