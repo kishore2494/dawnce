@@ -1,6 +1,6 @@
 /* Coach portal: sidebar on wide screens, top bar and drawer on phones. */
 .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
-.side { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 2px; background: #050505; overflow-y: auto; }
+.side { position: sticky; top: 0; height: 100vh; height: 100dvh; border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 2px; background: #050505; overflow-y: auto; }
 .side .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; }
 .side .brand img { width: 34px; height: 34px; border-radius: 8px; }
 .side .brand b { font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1; }
@@ -77,12 +77,15 @@ table.t tr:hover td { background: #0b0b0b; }
 .feed .item { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid #1c1c1c; font-size: 14px; }
 .feed .item:last-child { border-bottom: 0; }
 
-body:has(.demo-bar) .side { top: calc(34px + var(--sat)); height: calc(100vh - 34px - var(--sat)); }
+body:has(.demo-bar) .side { top: calc(34px + var(--sat)); height: calc(100vh - 34px - var(--sat)); height: calc(100dvh - 34px - var(--sat)); }
 body:has(.demo-bar) .topbar { top: calc(34px + var(--sat)); }
 
 @media (max-width: 900px) {
   .shell { grid-template-columns: 1fr; }
-  .side { position: fixed; inset: 0 30% 0 0; z-index: 35; transform: translateX(-100%); transition: transform .2s; }
+  /* height: auto, so top and bottom give the visible screen height: with 100vh, Android Chrome
+     hid the name and Sign out under the bottom edge (realme C11, 2026-12-20). */
+  .side { position: fixed; inset: 0 30% 0 0; height: auto; z-index: 35; transform: translateX(-100%); transition: transform .2s; }
+  body:has(.demo-bar) .side { height: auto; }
   .shell.open .side { transform: none; box-shadow: 0 0 0 100vmax rgba(0,0,0,.6); }
   .topbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #000; z-index: 20; }
   .topbar b { font-family: var(--serif); font-weight: 400; font-size: 24px; }
