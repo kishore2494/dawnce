@@ -127,3 +127,12 @@ body:has(.demo-bar) .topbar { top: calc(34px + var(--sat)); }
 .kid-pick label[hidden] { display: none; }
 .kid-pick input { width: 20px; height: 20px; min-height: 0; accent-color: #fff; }
 @media (max-width: 520px) { .grid3 { grid-template-columns: 1fr 1fr; } }
+
+/* 2026-12-21: daily-use fixes */
+/* Read-only tick on the dashboard (the front desk may not mark attendance). */
+span.tick { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+/* Long web addresses and emails wrap inside cards and forms on a small phone. */
+.card, .modal { overflow-wrap: break-word; }
+/* A form fits the visible screen while the phone's address bar shows (100vh is taller than that),
+   so its title and first field are never above the top edge. Old browsers keep 92vh. */
+.modal { max-height: 92dvh; }

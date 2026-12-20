@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201703';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201703';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201703';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201703';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201703';
-import { CONFIG } from '../config.js?v=202612201703';
+import { store, isDemo } from '../lib/store.js?v=202612210049';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612210049';
+import { DEMO_COACH } from '../lib/demo.js?v=202612210049';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612210049';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612210049';
+import { CONFIG } from '../config.js?v=202612210049';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
-  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201703';
+  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone,
+} from '../lib/util.js?v=202612210049';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -21,8 +21,12 @@ const ROLE_NAME = { coach: 'Head coach', trainer: 'Trainer', admin: 'Admin' };
 const myPages = () => D.role === 'coach' ? PAGES : PAGES.filter(([k]) => ROLE_PAGES[D.role]?.includes(k));
 const can = k => myPages().some(([x]) => x === k);
 const D = {}; // all data
-const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilter: 'submitted', q: '', stBatch: '', stStatus: 'active', feeMonth: monthOf(today()), rewMonth: monthOf(today()), leadFilter: 'open' };
+const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilter: 'submitted', vidShow: 40, q: '', feeQ: '', stBatch: '', stStatus: 'active', feeMonth: monthOf(today()), rewMonth: monthOf(today()), leadFilter: 'open' };
 let s;
+// Attendance grows by about 3,000 rows a month in a full studio, so the portal loads it from the
+// start of the month 12 months back. An older month is fetched when the coach picks it.
+const monthsBack = n => { const d = new Date(monthOf(today()) + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 7); };
+let attFrom = monthsBack(12) + '-01';
 
 const PAGES = [
   ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['calls', 'Calls'], ['videos', 'Videos'], ['lessons', 'Lessons'], ['students', 'Students'],
@@ -46,6 +50,7 @@ async function startFailed(err) {
 
 async function init() {
   s = await store();
+  trackWrites();
   let sess;
   try { sess = await s.session(); } catch (err) { return startFailed(err); }
   if (!sess) return authScreen(root, s, { audience: 'coach', demoEmail: DEMO_COACH, onDone: () => location.reload() });
@@ -61,34 +66,70 @@ async function init() {
   D.session = sess;
   D.role = sess.profile.role;
   try { await loadAll(); } catch (err) { return startFailed(err); }
-  window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); else refreshPage(); });
+  window.addEventListener('hashchange', () => { render(); if (current() === 'calls') refreshCalls(); else refreshPage(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPage(); });
   window.addEventListener('focus', () => refreshPage()); // back from another window
-  if (!isDemo) startWebPush(s, () => refreshPage()); // a notification came: fetch the news
+  if (!isDemo) startWebPush(s, d => refreshPage(pushLists(d))); // a notification came: fetch the news
   s.onMeetings(() => refreshCalls());
+  root.addEventListener('click', closeMenu, true);
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
-  root.addEventListener('input', e => { if (e.target.dataset.ui === 'q') onChange(e); });
+  // Search boxes hide the rows that do not match, without redrawing the page at every key.
+  root.addEventListener('input', e => { if (e.target.matches('input[type=search][data-ui]')) { UI[e.target.dataset.ui] = e.target.value; findRows(e.target.value); } });
+  document.addEventListener('click', keepTypedForm, true);
   root.addEventListener('change', e => { if (e.target.closest('#team-form') && e.target.name === 'role') e.target.form.querySelector('[data-team-batches]').hidden = e.target.value !== 'trainer'; });
   render();
   // Keep the open page fresh: check-ins, new practice videos and new trial leads
   // arrive while the coach has the portal open all day.
   setInterval(() => {
     if (document.hidden || $('.modal-back')) return;
-    if (page() === 'calls') return refreshCalls();
+    if (current() === 'calls') return refreshCalls();
     refreshPage();
   }, 30000);
+}
+
+// Phone menu: a tap beside it (on the dimmed page) closes it, and does not press what is underneath.
+function closeMenu(e) {
+  const shell = $('#shell');
+  if (!shell?.classList.contains('open') || e.target.closest('.side, [data-act=menu]')) return;
+  e.preventDefault(); e.stopPropagation();
+  shell.classList.remove('open');
+}
+
+// lib/ui.js closes a form when the dark backdrop around it is tapped. On a phone that is an easy
+// slip (to hide the keyboard), so a form with typed input stays open: Cancel closes it.
+function keepTypedForm(e) {
+  if (!e.target.classList?.contains('modal-back')) return;
+  const form = e.target.querySelector('form');
+  if (form && [...form.elements].some(edited)) { e.stopPropagation(); toast('Not saved yet: tap Save, or Cancel to close.'); }
+}
+const edited = el => (el.tagName === 'SELECT' ? el.selectedIndex !== Math.max(0, [...el.options].findIndex(o => o.defaultSelected))
+  : el.tagName === 'TEXTAREA' ? el.value !== el.defaultValue
+  : el.tagName !== 'INPUT' ? false
+  : el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked
+  : el.type === 'file' ? el.files.length > 0
+  : el.value !== el.defaultValue);
+
+// A refresh that was fetching while the coach saved something brings back rows older than what
+// they just saved (a tick that vanishes for 30 s), so such a refresh is dropped.
+let writes = 0, pendingWrites = 0;
+function trackWrites() {
+  for (const k of ['insert', 'insertMany', 'update', 'remove', 'makeMonthFees']) {
+    const f = s[k];
+    if (typeof f === 'function') s[k] = async (...a) => { pendingWrites++; try { return await f.apply(s, a); } finally { pendingWrites--; writes++; } };
+  }
 }
 
 // What families can change while the portal is open, per page.
 const LISTS = {
   profiles: () => s.list('profiles', {}, { order: 'full_name', asc: true }),
   students: () => s.list('students', {}, { order: 'name', asc: true }),
-  attendance: () => s.list('attendance', {}, { order: 'date' }),
+  attendance: (from = attFrom) => s.list('attendance', {}, { order: 'date', since: ['date', from] }),
   videos: () => s.list('videos'),
   leads: () => s.list('leads'),
   fees: () => s.list('fees', {}, { order: 'month' }),
   lessons: () => s.list('lessons'),
+  announcements: () => s.list('announcements'),
 };
 const LIVE = {
   dashboard: ['attendance', 'videos', 'leads', 'profiles', 'students', 'fees'],
@@ -100,21 +141,50 @@ const LIVE = {
   rewards: ['attendance', 'videos'],
   families: ['profiles', 'students'],
   students: ['profiles', 'students'],
+  announcements: ['announcements'],
 };
+// Lists a role cannot read come back empty (supabase/roles.sql): no need to ask every 30 s.
+const READS = { videos: 'videos', leads: 'leads', fees: 'fees', lessons: 'lessons' };
+// A coach notification names what changed (tag "lead-…", "claim-…", "online-…", "video-…"):
+// fetch that list too, so the menu badge is right on any page.
+const pushLists = d => [{ lead: 'leads', claim: 'fees', online: 'fees', video: 'videos' }[String(d?.tag || '').split('-')[0]]].filter(k => k && can(k));
+// Attendance: the live refresh fetches only the part the open page shows; older rows stay as loaded.
+function attCut() {
+  const from = [addDays(today(), -15), monthOf(today()) + '-01', ...(current() === 'attendance' ? [UI.regMonth + '-01', UI.attDate] : []),
+    ...(current() === 'rewards' ? [UI.rewMonth + '-01'] : [])].filter(Boolean).sort()[0];
+  return from < attFrom ? attFrom : from;
+}
+
+// Never redraw under the coach's hands: an open form, typing, a loaded video, stars picked
+// or feedback typed but not sent yet. Such a page redraws at the next quiet moment.
+let stale = false;
+function busy() {
+  const a = document.activeElement;
+  return !!($('.modal-back') || root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)
+    || root.querySelector('video, .vcard[data-stars]')
+    || [...root.querySelectorAll('main input, main textarea')].some(el => !el.matches('[data-ui]') && edited(el)));
+}
+function quietRender() { if (busy()) stale = true; else render(); }
+
 let freshening = false;
-async function refreshPage() {
-  const keys = LIVE[page()];
-  if (!keys || freshening || document.hidden) return;
+async function refreshPage(extra = []) {
+  if (stale && !busy()) render();
+  const keys = [...new Set([...(LIVE[current()] || []), ...extra])].filter(k => !READS[k] || can(READS[k]));
+  if (!keys.length || freshening || document.hidden || pendingWrites) return;
   freshening = true;
+  const w = writes;
   try {
-    const rows = await Promise.all(keys.map(k => LISTS[k]()));
-    if (!keys.some((k, i) => JSON.stringify(rows[i]) !== JSON.stringify(D[k]))) return;
-    keys.forEach((k, i) => { D[k] = rows[i]; });
-    // Never redraw under the coach's hands: an open form, typing, a loaded video,
-    // or stars picked but not saved yet. The new rows show at the next redraw.
-    const busy = $('.modal-back') || root.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)
-      || root.querySelector('video, .vcard[data-stars]');
-    if (!busy) render();
+    const cut = keys.includes('attendance') ? attCut() : '';
+    const rows = await Promise.all(keys.map(k => (k === 'attendance' ? LISTS.attendance(cut) : LISTS[k]())));
+    if (pendingWrites || writes !== w) return; // the coach saved something meanwhile: these rows may be older
+    let changed = false;
+    keys.forEach((k, i) => {
+      const mine = k === 'attendance' ? D.attendance.filter(a => a.date >= cut) : D[k];
+      if (JSON.stringify(rows[i]) === JSON.stringify(mine)) return;
+      changed = true;
+      D[k] = k === 'attendance' ? [...rows[i], ...D.attendance.filter(a => a.date < cut)] : rows[i];
+    });
+    if (changed) quietRender();
   } catch { /* offline for a moment: the next round tries again */ } finally { freshening = false; }
 }
 
@@ -123,7 +193,7 @@ async function loadAll() {
     s.list('profiles', {}, { order: 'full_name', asc: true }),
     s.list('students', {}, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
-    s.list('attendance', {}, { order: 'date' }),
+    LISTS.attendance(),
     s.list('videos'),
     s.list('fees', {}, { order: 'month' }),
     s.list('leads'),
@@ -141,6 +211,7 @@ async function loadAll() {
 }
 
 const page = () => (location.hash.slice(1) || 'dashboard').split('?')[0];
+const current = () => (can(page()) ? page() : 'dashboard'); // the page on screen (a role's own pages only)
 const parents = () => D.profiles.filter(p => p.role === 'parent');
 const active = () => D.students.filter(st => st.status === 'active');
 const batchById = id => D.batches.find(b => b.id === id);
@@ -159,7 +230,8 @@ function counts() {
 }
 
 function render() {
-  const p = can(page()) ? page() : 'dashboard';
+  stale = false;
+  const p = current();
   const c = counts();
   const badge = { videos: c.videos, leads: c.leads, families: c.families, fees: c.fees, calls: c.calls };
   root.innerHTML = `
@@ -169,7 +241,7 @@ function render() {
         <div class="brand"><img src="../assets/browser-icon.svg" alt=""><div><b>${esc(CONFIG.programName)}</b><small>Coach portal</small></div></div>
         ${myPages().map(([k, label]) => `<a class="nav ${p === k ? 'on' : ''}" href="#${k}">${label}${badge[k] ? `<span class="count${k === 'calls' ? ' live' : ''}"${k === 'calls' ? ' title="Live now"' : ''}>${badge[k]}</span>` : ''}</a>`).join('')}
         <div class="foot"><div>${esc(D.session.profile.full_name || D.session.user.email)}<small class="muted" style="display:block">${ROLE_NAME[D.role] || ''}</small></div>
-          <button class="link" data-act="signout" style="padding-left:0">Sign out</button> · <a href="../app/" class="muted">Parent app</a></div>
+          <button class="link" data-act="signout" style="padding-left:0">Sign out</button> · <a href="../app/" class="muted">Parent app</a>${!can('settings') && !isDemo && webPushSupported() ? ' · <button class="link" data-act="notify-panel" style="padding-left:0">Notifications</button>' : ''}</div>
       </aside>
       <div>
         <div class="topbar"><button class="ghost small" data-act="menu" aria-label="Menu">☰</button><b>${esc(PAGES.find(x => x[0] === p)[1])}</b></div>
@@ -177,6 +249,57 @@ function render() {
       </div>
     </div>`;
   if (p === 'settings') { showUsage(); showPayKeys(); showNotify(); }
+  const box = root.querySelector('main input[type=search][data-ui]');
+  if (box?.value) findRows(box.value);
+}
+
+// Search boxes: hide the table rows that do not match (each row carries its words in data-row).
+function findRows(q) {
+  q = q.trim().toLowerCase();
+  let n = 0;
+  root.querySelectorAll('main tr[data-row]').forEach(tr => { tr.hidden = !!q && !tr.dataset.row.includes(q); if (!tr.hidden) n++; });
+  const none = root.querySelector('main tr[data-none]');
+  if (none) none.hidden = n > 0;
+}
+const findText = (...words) => esc(words.filter(Boolean).join(' ').toLowerCase());
+const digits = p => String(p || '').replace(/\D/g, '');
+
+// The n newest rows by a time, without sorting a whole long list (attendance grows fast).
+function newest(rows, at, n = 8) {
+  const top = [];
+  for (const r of rows) {
+    const k = String(at(r) || '');
+    if (top.length === n && k <= top[n - 1][0]) continue;
+    top.push([k, r]);
+    top.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
+    if (top.length > n) top.pop();
+  }
+  return top.map(x => x[1]);
+}
+// A month's attendance, and its practice videos give or take a day (util.js monthStats() then
+// counts the month exactly in India time). Handing it these instead of every row keeps long lists fast.
+const monthAtt = month => D.attendance.filter(a => String(a.date).startsWith(month));
+function monthVideos(month) {
+  const from = addDays(month + '-01', -1), to = addDays(addDays(month + '-01', 31).slice(0, 7) + '-01', 1);
+  return D.videos.filter(v => { const c = String(v.created_at || ''); return c >= from && c < to; });
+}
+const presentMap = date => new Map(D.attendance.filter(a => a.date === date && a.status === 'present').map(a => [a.student_id, a]));
+// First run: what to do when there is no batch or no student yet.
+const noBatch = () => (D.role === 'trainer' ? 'No batch yet. The head coach gives you your batches in Settings, Team.'
+  : D.role === 'coach' ? 'No batch yet. <a href="#batches">Add your first batch</a>: days, time and the class link.' : 'No batch yet. The head coach adds the batches.');
+const noStudents = () => (D.role === 'trainer' ? 'No students in your batches yet.'
+  : 'No students yet. Add one with "+ Add student", or add a child to a parent account under <a href="#families">Families</a>.');
+function firstSteps() {
+  if (D.role === 'trainer') return D.batches.length ? '' : `<div class="card" style="margin-bottom:16px">${noBatch()}</div>`;
+  if (D.role === 'admin') return D.students.length ? '' : `<div class="card" style="margin-bottom:16px">${noStudents()}</div>`;
+  if (D.batches.length && D.students.length) return '';
+  const steps = [
+    [D.batches.length, '<a href="#batches">Add your batches</a>: days, time and the class link.'],
+    [parents().length, 'Share the parent app link (Settings, "Links to share"). Parents sign up there.'],
+    [D.students.length, 'Add each child under their parent in <a href="#families">Families</a> (or in <a href="#students">Students</a>, and link the parent later).'],
+    [Number(D.settings.fee_monthly) > 0 || D.settings.coach_whatsapp, '<a href="#settings">Settings</a>: your WhatsApp number, the monthly fee, the due day and your UPI ID.'],
+  ];
+  return `<div class="card" style="margin-bottom:16px"><h3>Getting started</h3>${steps.map(([done, html], i) => `<div class="row" style="padding:5px 0"><span class="pill ${done ? 'ok' : ''}">${done ? '✓' : i + 1}</span><span class="grow">${html}</span></div>`).join('')}</div>`;
 }
 
 // ================= pages =================
@@ -190,26 +313,32 @@ const pages = {
     const expected = todays.flatMap(b => active().filter(st => st.batch_id === b.id));
     const presentToday = D.attendance.filter(a => a.date === t && a.status === 'present');
     const dueSum = D.fees.filter(f => f.month === m && f.status === 'due').reduce((n, f) => n + Number(f.amount || 0), 0);
+    const got = presentMap(t);
+    const vids = can('videos'); // the front desk does not see practice videos (supabase/roles.sql)
+    const top = leaderboard(active(), m, monthAtt(m), vids ? monthVideos(m) : [], D.settings);
+    if (!vids) top.sort((a, b) => b.classes - a.classes || a.student.name.localeCompare(b.student.name));
 
     // attendance rate for the last 14 class days
     const days = [];
+    const presentOn = {};
+    for (const a of D.attendance) if (a.status === 'present' && a.date >= addDays(t, -13)) presentOn[a.date] = (presentOn[a.date] || 0) + 1;
     for (let i = 13; i >= 0; i--) {
       const date = addDays(t, -i);
       const exp = active().filter(st => runsOn(batchById(st.batch_id), date) && (st.joined_on || '') <= date).length;
-      const got = D.attendance.filter(a => a.date === date && a.status === 'present').length;
-      days.push({ date, exp, pct: exp ? Math.round((got / exp) * 100) : 0 });
+      days.push({ date, exp, pct: exp ? Math.round(((presentOn[date] || 0) / exp) * 100) : 0 });
     }
     const feed = [
-      ...D.attendance.filter(a => a.method === 'self').map(a => ({ at: a.checked_in_at || a.created_at, html: `<b>${esc(studentById(a.student_id)?.name || '?')}</b> checked in` })),
-      ...D.videos.map(v => ({ at: v.created_at, html: `<b>${esc(studentById(v.student_id)?.name || '?')}</b> sent a practice video` })),
-      ...D.leads.map(l => ({ at: l.created_at, html: `New lead: <b>${esc(l.name)}</b>${l.child_name ? ` for ${esc(l.child_name)}` : ''}` })),
+      ...newest(D.attendance.filter(a => a.method === 'self'), a => a.checked_in_at || a.created_at).map(a => ({ at: a.checked_in_at || a.created_at, html: `<b>${esc(studentById(a.student_id)?.name || '?')}</b> checked in` })),
+      ...newest(D.videos, v => v.created_at).map(v => ({ at: v.created_at, html: `<b>${esc(studentById(v.student_id)?.name || '?')}</b> sent a practice video` })),
+      ...newest(D.leads, l => l.created_at).map(l => ({ at: l.created_at, html: `New lead: <b>${esc(l.name)}</b>${l.child_name ? ` for ${esc(l.child_name)}` : ''}` })),
     ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 8);
 
     return `
       <div class="page-head"><div><div class="muted">${fmtDate(t, { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Good ${greeting()}, ${esc(firstName(D.session.profile.full_name) || 'Coach')}</h1></div></div>
       ${!isDemo && webPushSupported() && Notification.permission === 'default' && !localStorage.getItem('dawnce-notify-later') ? `<div class="card row notify-nudge" style="margin-bottom:16px;align-items:center;gap:12px">
-        <div class="grow"><b>Get a notification</b> for new trial requests, payments and practice videos, even with the portal closed.</div>
+        <div class="grow"><b>Get a notification</b> ${notifyWhat()}</div>
         <button data-act="notify-on">Turn on</button><button class="ghost" data-act="notify-later">Not now</button></div>` : ''}
+      ${firstSteps()}
       <div class="kpis">
         <a class="kpi" href="#students"><span>Active students</span><b>${active().length}</b><span>${D.batches.filter(b => b.active !== false).length} batches</span></a>
         <a class="kpi" href="#attendance"><span>Checked in today</span><b>${presentToday.length}<small class="muted" style="font-size:20px">/${expected.length}</small></b><span>${todays.length ? todays.map(b => esc(b.name)).join(', ') : 'No class today'}</span></a>
@@ -225,24 +354,24 @@ const pages = {
             return `<div class="card">
               <div class="row spread"><h3 style="margin:0">${esc(b.name)} · ${fmtTime(b.start_time)}</h3>
                 <span class="pill ${st8 === 'open' ? 'solid' : ''}">${isHomeDay(b) ? (st8 === 'before' ? 'Home workout today' : '● Home workout') : st8 === 'open' ? '● Live now' : st8 === 'before' ? 'Later today' : 'Finished'}</span></div>
-              <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, t)).join('') || '<div class="muted">No students in this batch.</div>'}</div>
+              <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, t, got)).join('') || '<div class="muted">No students in this batch.</div>'}</div>
               <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-                ${isHomeDay(b) ? '' : `<button class="small" data-start-class="${b.id}">${D.meetings.some(x => x.kind === 'batch' && x.batch_id === b.id && x.status === 'live') ? 'Join video class' : 'Start video class'}</button>`}
+                ${isHomeDay(b) || !can('calls') ? '' : `<button class="small" data-start-class="${b.id}">${D.meetings.some(x => x.kind === 'batch' && x.batch_id === b.id && x.status === 'live') ? 'Join video class' : 'Start video class'}</button>`}
                 ${b.meet_url && !isHomeDay(b) ? `<a class="btn ghost small" href="${esc(b.meet_url)}" target="_blank" rel="noopener">Open class link</a>` : ''}
                 <a class="btn ghost small" href="${esc('https://wa.me/?text=' + encodeURIComponent(isHomeDay(b)
                   ? `Good morning! Today is a home workout day for ${b.name}. ${b.home_note ? b.home_note.replace(/[.!?]*$/, '.') : ''} When you finish, tap "We did it" in the ${CONFIG.programName} app.`.replace(/\s+/g, ' ')
                   : `Good morning! ${b.name} starts at ${fmtTime(b.start_time)}. Open the ${CONFIG.programName} app and tap "I'm here" to check in.`))}" target="_blank" rel="noopener" title="Opens WhatsApp: pick the batch group">Send reminder on WhatsApp</a>
               </div>
             </div>`;
-          }).join('') : `<div class="card"><h3>No class today</h3><div class="muted">Next classes: ${D.batches.map(b => `${esc(b.name)} (${fmtDays(b.days)})`).join(', ') || 'add a batch first'}.</div></div>`}
+          }).join('') : `<div class="card"><h3>No class today</h3><div class="muted">${D.batches.length ? `Next classes: ${D.batches.map(b => `${esc(b.name)} (${fmtDays(b.days)})`).join(', ')}.` : noBatch()}</div></div>`}
           <div class="card"><h3>Attendance, last 14 days</h3>
             <div class="bars">${days.map(d => `<div class="${d.exp ? '' : 'zero'}" style="height:${d.exp ? Math.max(3, d.pct) : 2}%" title="${fmtDate(d.date)}: ${d.exp ? d.pct + '%' : 'no class'}"></div>`).join('')}</div>
             <div class="bars-x">${days.map(d => `<span>${Number(d.date.slice(8))}</span>`).join('')}</div>
           </div>
         </div>
         <div class="stack">
-          <div class="card"><h3>Top this month</h3>${leaderboard(active(), m, D.attendance, D.videos, D.settings).slice(0, 5).map((r, i) => `
-            <div class="row" style="padding:6px 0"><span class="muted" style="width:18px">${i + 1}</span><span class="grow">${esc(r.student.name)}</span>${r.badge ? `<span class="badge-dot" style="background:${r.badge.color}" title="${r.badge.label}"></span>` : ''}<b>${r.points}</b></div>`).join('') || '<div class="muted">No students yet.</div>'}
+          <div class="card"><h3>${vids ? 'Top this month' : 'Most classes this month'}</h3>${top.slice(0, 5).map((r, i) => `
+            <div class="row" style="padding:6px 0"><span class="muted" style="width:18px">${i + 1}</span><span class="grow">${esc(r.student.name)}</span>${r.badge ? `<span class="badge-dot" style="background:${r.badge.color}" title="${r.badge.label}"></span>` : ''}<b>${vids ? r.points : r.classes}</b></div>`).join('') || '<div class="muted">No students yet.</div>'}
             <a href="#rewards" class="small muted">All rewards ›</a></div>
           <div class="card feed"><h3>Latest</h3>${feed.map(f => `<div class="item"><span class="grow">${f.html}</span><span class="faint small">${fmtWhen(f.at)}</span></div>`).join('') || '<div class="muted">Nothing yet.</div>'}</div>
         </div>
@@ -250,10 +379,12 @@ const pages = {
   },
 
   attendance() {
+    if (!batchById(UI.attBatch) && D.batches.length) UI.attBatch = D.batches[0].id; // the picked batch was deleted
     const b = batchById(UI.attBatch);
     const kids = active().filter(st => st.batch_id === UI.attBatch);
     const days = daysInMonth(UI.regMonth);
     const t = today();
+    const got = presentMap(UI.attDate);
     const present = new Set(D.attendance.filter(a => a.status === 'present').map(a => a.student_id + '|' + a.date));
     let head = '<tr><th></th>', body = '';
     for (let d = 1; d <= days; d++) {
@@ -280,14 +411,14 @@ const pages = {
           <select data-ui="attBatch">${D.batches.map(x => `<option value="${x.id}" ${x.id === UI.attBatch ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
           <input type="date" data-ui="attDate" value="${UI.attDate}" max="${t}">
         </div></div>
-      ${!b ? '<div class="card empty">Add a batch first.</div>' : `
+      ${!b ? `<div class="card empty">${noBatch()}</div>` : `
       <div class="card">
         <div class="row spread"><h3 style="margin:0">${fmtDate(UI.attDate, { weekday: 'long', day: 'numeric', month: 'long' })}${runsOn(b, UI.attDate) ? '' : ' <span class="pill warn">No class on this day</span>'}</h3>
           <button class="ghost small" data-act="all-present">Mark all present</button></div>
-        <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, UI.attDate)).join('') || '<div class="muted">No active students in this batch.</div>'}</div>
+        <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, UI.attDate, got)).join('') || '<div class="muted">No active students in this batch.</div>'}</div>
       </div>
       <div class="page-head" style="margin-top:28px"><h2 class="serif" style="font-size:30px">Register</h2>
-        <div class="tools"><input type="month" data-ui="regMonth" value="${UI.regMonth}" max="${monthOf(t)}"></div></div>
+        <div class="tools"><input type="month" data-ui="regMonth" value="${UI.regMonth}" max="${monthOf(t)}"><button class="ghost small" data-act="att-csv">Download CSV</button></div></div>
       <div class="table-wrap"><table class="register"><thead>${head}</thead><tbody>${body || `<tr><td class="name muted">No students</td></tr>`}</tbody></table></div>
       <p class="small faint">Tap a box to mark or unmark. Grey columns are days without this batch's class.</p>`}`;
   },
@@ -331,7 +462,7 @@ const pages = {
     return `
       <div class="page-head"><h1>Practice videos</h1>
         <div class="tools">${[['submitted', 'To review'], ['reviewed', 'Reviewed'], ['all', 'All']].map(([k, l]) => `<button class="small ${UI.vidFilter === k ? '' : 'ghost'}" data-vf="${k}">${l}</button>`).join('')}</div></div>
-      ${list.length ? `<div class="vgrid">${list.map(v => {
+      ${list.length ? `<div class="vgrid">${list.slice(0, UI.vidShow).map(v => {
         const st = studentById(v.student_id);
         return `<div class="card vcard stack" data-vid="${v.id}">
           <div class="row spread"><div class="who"><div class="avatar">${esc(initials(st?.name))}</div><div><b>${esc(st?.name || 'Unknown')}</b><small>${fmtWhen(v.created_at)} · ${esc(batchById(st?.batch_id)?.name || '')}</small></div></div>
@@ -343,15 +474,21 @@ const pages = {
           <textarea placeholder="Feedback for ${esc(firstName(st?.name))}" data-fb>${esc(v.feedback || '')}</textarea>
           <div class="chips">${chips.map(c => `<button data-chip="${esc(c)}">${esc(c)}</button>`).join('')}</div>
           <button data-act="save-review">${v.status === 'reviewed' ? 'Update review' : 'Send review'}</button>
+          ${D.role === 'coach' ? `<button class="link small" data-del-video="${v.id}">Delete this video</button>` : ''}
         </div>`;
-      }).join('')}</div>` : `<div class="card empty">${UI.vidFilter === 'submitted' ? 'All caught up. No videos waiting.' : 'No videos yet.'}</div>`}`;
+      }).join('')}</div>${list.length > UI.vidShow ? `<div class="center" style="margin-top:14px"><button class="ghost" data-act="more-videos">Show more (${list.length - UI.vidShow} more)</button></div>` : ''}`
+        : `<div class="card empty">${UI.vidFilter === 'submitted' ? 'All caught up. No videos waiting.' : 'No videos yet. Families send practice videos from the app.'}</div>`}`;
   },
 
   students() {
     const m = monthOf(today());
-    const q = UI.q.toLowerCase();
-    const list = D.students.filter(st => (!UI.stBatch || st.batch_id === UI.stBatch) && (!UI.stStatus || st.status === UI.stStatus)
-      && (!q || st.name.toLowerCase().includes(q) || (parentById(st.parent_id)?.full_name || '').toLowerCase().includes(q)));
+    const list = D.students.filter(st => (!UI.stBatch || st.batch_id === UI.stBatch) && (!UI.stStatus || st.status === UI.stStatus));
+    // Worked out once, not per child: hundreds of children and a year of attendance.
+    const mAtt = monthAtt(m), mVids = monthVideos(m), attBy = {}, feeBy = {};
+    for (const a of D.attendance) (attBy[a.student_id] ||= []).push(a);
+    for (const f of D.fees) if (f.month === m && !feeBy[f.student_id]) feeBy[f.student_id] = f;
+    const fees = can('fees'); // a trainer does not see fees (supabase/roles.sql)
+    const cols = fees ? 7 : 6;
     return `
       <div class="page-head"><h1>Students</h1>
         <div class="tools">
@@ -361,21 +498,22 @@ const pages = {
           ${D.role === 'trainer' ? '' : '<button class="small" data-act="add-student">+ Add student</button>'}
         </div></div>
       <div class="table-wrap"><table class="t">
-        <thead><tr><th>Student</th><th>Batch</th><th>Parent</th><th>This month</th><th>Streak</th><th>Fee</th><th></th></tr></thead>
+        <thead><tr><th>Student</th><th>Batch</th><th>Parent</th><th>This month</th><th>Streak</th>${fees ? '<th>Fee</th>' : ''}<th></th></tr></thead>
         <tbody>${list.map(st => {
           const p = parentById(st.parent_id);
           const b = batchById(st.batch_id);
-          const ms = monthStats(st.id, m, D.attendance, D.videos, D.settings);
-          const fee = D.fees.find(f => f.student_id === st.id && f.month === m);
-          return `<tr>
+          const ms = monthStats(st.id, m, mAtt, mVids, D.settings);
+          const fee = feeBy[st.id];
+          return `<tr data-row="${findText(st.name, p?.full_name, p?.phone, digits(p?.phone))}">
             <td><div class="who"><div class="avatar">${esc(initials(st.name))}</div><div><b>${esc(st.name)}</b><small>${st.age ? st.age + ' yrs · ' : ''}since ${fmtDate(st.joined_on, { month: 'short', year: 'numeric' })}</small></div></div></td>
             <td>${b ? esc(b.name) : '<span class="pill warn">None</span>'}${st.status !== 'active' ? ` <span class="pill">${esc(st.status)}</span>` : ''}</td>
             <td>${p ? `${esc(p.full_name)}<div class="small"><a class="muted" href="${esc(waLink(p.phone))}" target="_blank" rel="noopener">${esc(p.phone || p.email)}</a></div>` : '<span class="pill warn">No account yet</span>'}</td>
             <td>${ms.classes} classes · ${ms.videos} videos${ms.badge ? ` <span class="badge-dot" style="background:${ms.badge.color}" title="${ms.badge.label}"></span>` : ''}</td>
-            <td>${streak(st.id, b, D.attendance)}</td>
-            <td>${fee ? `<span class="pill ${fee.status === 'paid' ? 'ok' : 'warn'}">${fee.status}</span>` : '<span class="faint">-</span>'}</td>
+            <td>${streak(st.id, b, attBy[st.id] || [])}</td>
+            ${fees ? `<td>${fee ? `<span class="pill ${PILL[feeState(fee)]}">${FEE_LABEL[feeState(fee)]}</span>` : '<span class="faint">-</span>'}</td>` : ''}
             <td><div class="acts">${D.role === 'trainer' ? '' : `<button class="ghost small" data-edit-student="${st.id}">Edit</button>`}</div></td></tr>`;
-        }).join('') || '<tr><td colspan="7" class="empty">No students match.</td></tr>'}</tbody></table></div>`;
+        }).join('')}${list.length ? `<tr data-none hidden><td colspan="${cols}" class="empty">No students match.</td></tr>`
+          : `<tr><td colspan="${cols}" class="empty">${D.students.length ? 'No students match.' : noStudents()}</td></tr>`}</tbody></table></div>`;
   },
 
   families() {
@@ -405,7 +543,7 @@ const pages = {
             ${b.home_days?.length ? `<div class="small muted">Home workout: ${b.home_days.map(d => DAY_NAMES[d]).join(', ')}</div>` : ''}</div>
           <div class="row spread"><span>${b.capacity ? `${n} of ${b.capacity} seats${n >= b.capacity ? ' · <span class="pill warn small">Full</span>' : ''}` : `${n} student${n === 1 ? '' : 's'}`}</span><button class="ghost small" data-edit-batch="${b.id}">Edit</button></div>
         </div>`;
-      }).join('') || '<div class="card empty">No batches yet.</div>'}</div>`;
+      }).join('') || '<div class="card empty">No batches yet. Add your first class with "+ Add batch": days, time and the class link.</div>'}</div>`;
   },
 
   lessons() {
@@ -418,7 +556,7 @@ const pages = {
           <div class="small faint">${fmtWhen(l.created_at)}</div>
           ${l.note ? `<div class="muted small">${esc(l.note)}</div>` : ''}
           ${l.storage_path ? `<div class="ph" id="lph-${l.id}"><button class="small" data-lplay="${l.id}">▶ Play</button></div>`
-            : `<a class="btn ghost small" href="${esc(l.link)}" target="_blank" rel="noopener">Open link: ${esc(new URL(l.link).host.replace(/^www\./, ''))}</a>`}
+            : `<a class="btn ghost small" href="${esc(l.link)}" target="_blank" rel="noopener">Open link: ${esc(hostOf(l.link))}</a>`}
           <div class="row"><span class="grow"></span><button class="ghost small" data-edit-lesson="${l.id}">Edit</button></div>
         </div>`).join('')}</div>` : '<div class="card empty">No lessons yet. Add the first clip: the routine of the week, a step broken down, a warm-up.</div>'}`;
   },
@@ -453,21 +591,24 @@ const pages = {
           <td>${esc(l.source || '')}${l.message ? `<div class="small muted">“${esc(l.message)}”</div>` : ''}</td>
           <td><select data-lead-status>${STAT.map(([v, t]) => `<option value="${v}" ${l.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
           <td><input data-lead-notes value="${esc(l.notes || '')}" placeholder="Add a note"></td>
-          <td><div class="acts">${l.status !== 'joined' ? `<button class="small" data-convert="${l.id}">Add as student</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No leads here.</td></tr>'}</tbody></table></div>`;
+          <td><div class="acts">${l.status !== 'joined' ? `<button class="small" data-convert="${l.id}">Add as student</button>` : ''}<button class="ghost small" data-del-lead="${l.id}" title="Delete this lead">Delete</button></div></td></tr>`).join('')
+          || `<tr><td colspan="7" class="empty">${D.leads.length ? 'No leads here.' : `No leads yet. Share the trial form: <a href="../enroll/" target="_blank" rel="noopener">${esc(new URL('../enroll/', location.href).href)}</a>`}</td></tr>`}</tbody></table></div>`;
   },
 
   fees() {
     const m = UI.feeMonth;
-    const rows = D.students.filter(st => st.status !== 'left').map(st => ({ st, fee: D.fees.find(f => f.student_id === st.id && f.month === m) }));
+    const feeBy = {};
+    for (const f of D.fees) if (f.month === m && !feeBy[f.student_id]) feeBy[f.student_id] = f;
+    const rows = D.students.filter(st => st.status !== 'left').map(st => ({ st, fee: feeBy[st.id] }));
     const by = k => rows.filter(r => r.fee && feeState(r.fee) === k);
     const sum = list => money(list.reduce((n, r) => n + Number(r.fee.amount), 0));
     const missing = rows.filter(r => !r.fee && r.st.status === 'active');
     const claims = D.fees.filter(f => feeState(f) === 'claimed').sort((a, b) => a.claimed_at.localeCompare(b.claimed_at));
     const st8 = D.settings;
-    const how = st8.razorpay_key_id ? 'Online payment (Razorpay) is on.' : st8.upi_id ? `Parents pay by UPI to ${esc(st8.upi_id)} and tell you; confirm below.` : 'Online payment is off: parents pay you as usual. Turn it on in Settings.';
+    const how = st8.razorpay_key_id ? 'Online payment (Razorpay) is on.' : st8.upi_id ? `Parents pay by UPI to ${esc(st8.upi_id)} and tell you; confirm below.` : `Online payment is off: parents pay you as usual. ${D.role === 'coach' ? 'Turn it on in Settings.' : 'The head coach can turn it on in Settings.'}`;
     return `
       <div class="page-head"><div><h1>Fees</h1><div class="muted small">${how} Fees are made on the 1st${st8.fee_auto ? '' : ' (off: use the button)'}, due on the ${ordinal(st8.fee_due_day || 5)}. Parents get reminders by push.</div></div>
-        <div class="tools"><input type="month" data-ui="feeMonth" value="${m}">
+        <div class="tools"><input type="search" placeholder="Find a child or parent" data-ui="feeQ" value="${esc(UI.feeQ)}"><input type="month" data-ui="feeMonth" value="${m}">
         ${missing.length ? `<button class="small" data-act="make-fees">Add ${fmtDate(m + '-01', { month: 'short' })} fees for ${missing.length} student${missing.length === 1 ? '' : 's'}</button>` : ''}
         <button class="ghost small" data-act="fees-csv">Export CSV</button></div></div>
       ${claims.length ? `<div class="card claims" style="margin-bottom:16px"><h3>Parents say they paid (${claims.length})</h3>
@@ -487,46 +628,56 @@ const pages = {
           const p = parentById(st.parent_id);
           const k = fee ? feeState(fee) : '';
           const remind = (k === 'due' || k === 'overdue') && p?.phone ? waLink(p.phone, `Hi ${firstName(p.full_name)}, a gentle reminder: ${st.name}'s ${CONFIG.programName} fee for ${fmtMonth(m)} (${money(fee.amount)}) is due${fee.due_on ? ` on ${fmtDate(fee.due_on)}` : ''}. You can pay in the app under Me > Fees. Thank you!`) : '';
-          return `<tr><td><b>${esc(st.name)}</b></td><td>${esc(p?.full_name || '-')}</td>
+          return `<tr data-row="${findText(st.name, p?.full_name, digits(p?.phone))}"><td><b>${esc(st.name)}</b></td><td>${esc(p?.full_name || '-')}</td>
             <td>${fee ? money(fee.amount) : '<span class="faint">-</span>'}</td>
             <td>${fee ? `<span class="pill ${PILL[k]}">${FEE_LABEL[k]}</span>${fee.due_on && (k === 'due' || k === 'overdue') ? `<div class="small faint">by ${fmtDate(fee.due_on)}</div>` : ''}` : '<span class="faint">Not added</span>'}</td>
             <td>${fee?.paid_on ? fmtDate(fee.paid_on) + (fee.method ? ` · ${esc(fee.method)}` : '') + (fee.receipt_no ? `<div class="small faint mono">${esc(fee.receipt_no)}</div>` : '') : ''}</td>
             <td><div class="acts">${remind ? `<a class="btn ghost small" href="${esc(remind)}" target="_blank" rel="noopener">Remind</a>` : ''}
               ${fee?.status === 'paid' ? `<button class="ghost small" data-fee-receipt="${fee.id}">Receipt</button>` : ''}
               ${fee ? `<button class="small ${fee.status === 'due' ? '' : 'ghost'}" data-fee="${fee.id}">${fee.status === 'due' ? 'Mark paid' : 'Edit'}</button>` : `<button class="ghost small" data-newfee="${st.id}">Add fee</button>`}</div></td></tr>`;
-        }).join('') || '<tr><td colspan="6" class="empty">No students.</td></tr>'}</tbody></table></div>
+        }).join('')}${rows.length ? '<tr data-none hidden><td colspan="6" class="empty">No one matches.</td></tr>'
+          : `<tr><td colspan="6" class="empty">${noStudents()} Then add the month's fees here.</td></tr>`}</tbody></table></div>
       ${feeReport()}`;
   },
 
   rewards() {
     const m = UI.rewMonth;
     const s8 = D.settings;
+    const vids = can('videos'); // the front desk does not see practice videos (supabase/roles.sql)
+    const mAtt = monthAtt(m), mVids = vids ? monthVideos(m) : [];
     return `
-      <div class="page-head"><div><h1>Rewards</h1><div class="muted">Badges by practice videos in a month: Silver ${s8.badge_silver}, Gold ${s8.badge_gold}, Platinum ${s8.badge_platinum}. Change these in Settings.</div></div>
+      <div class="page-head"><div><h1>Rewards</h1><div class="muted">${vids ? `Badges by practice videos in a month: Silver ${s8.badge_silver}, Gold ${s8.badge_gold}, Platinum ${s8.badge_platinum}.${D.role === 'coach' ? ' Change these in Settings.' : ''}`
+        : 'Classes attended in the month, per batch. Practice videos, stars, points and badges show only to the coaches.'}</div></div>
         <div class="tools"><input type="month" data-ui="rewMonth" value="${m}" max="${monthOf(today())}"></div></div>
+      ${D.batches.length ? '' : `<div class="card empty">${noBatch()}</div>`}
       ${D.batches.map(b => {
-        const rows = leaderboard(D.students.filter(st => st.batch_id === b.id), m, D.attendance, D.videos, s8);
+        const rows = leaderboard(D.students.filter(st => st.batch_id === b.id), m, mAtt, mVids, s8);
+        if (!vids) rows.sort((x, y) => y.classes - x.classes || x.student.name.localeCompare(y.student.name));
         return `<div class="card" style="margin-bottom:14px"><h3>${esc(b.name)}</h3>
-          <div class="scroll-x"><table class="t"><thead><tr><th>#</th><th>Student</th><th>Classes</th><th>Videos</th><th>Stars</th><th>Points</th><th>Badge</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.student.name)}</b></td><td>${r.classes}</td><td>${r.videos}</td><td>${r.stars}</td><td><b>${r.points}</b></td>
-            <td>${r.badge ? `<span class="pill"><span class="badge-dot" style="background:${r.badge.color}"></span>${r.badge.label}</span>` : '<span class="faint">-</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No students.</td></tr>'}
+          <div class="scroll-x"><table class="t"><thead><tr><th>#</th><th>Student</th><th>Classes</th>${vids ? '<th>Videos</th><th>Stars</th><th>Points</th><th>Badge</th>' : ''}</tr></thead><tbody>
+          ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.student.name)}</b></td><td>${r.classes}</td>${vids ? `<td>${r.videos}</td><td>${r.stars}</td><td><b>${r.points}</b></td>
+            <td>${r.badge ? `<span class="pill"><span class="badge-dot" style="background:${r.badge.color}"></span>${r.badge.label}</span>` : '<span class="faint">-</span>'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${vids ? 7 : 3}" class="muted">No students.</td></tr>`}
           </tbody></table></div></div>`;
       }).join('')}`;
   },
 
   announcements() {
+    // A trainer sees the posts for everyone and for their own batches, and may delete only
+    // their batches' posts (supabase/roles.sql).
+    const trainer = D.role === 'trainer';
+    const list = D.announcements.filter(a => !trainer || !a.batch_id || batchById(a.batch_id));
     return `
       <div class="page-head"><div><h1>Announcements</h1><div class="muted">Shown on the Today screen of the app.</div></div></div>
       <div class="cols">
-        <div class="stack">${D.announcements.map(a => `<div class="card">
+        <div class="stack">${list.map(a => `<div class="card">
           <div class="row spread"><span class="muted small">${fmtWhen(a.created_at)} · ${a.batch_id ? esc(batchById(a.batch_id)?.name || '') : 'Everyone'}</span>
-            <button class="danger small" data-del-ann="${a.id}">Delete</button></div>
+            ${!trainer || a.batch_id ? `<button class="danger small" data-del-ann="${a.id}">Delete</button>` : ''}</div>
           <h3 style="margin:6px 0">${esc(a.title)}</h3><p class="pre" style="white-space:pre-wrap;margin:0">${esc(a.body)}</p></div>`).join('') || '<div class="card empty">Nothing posted yet.</div>'}</div>
-        <form class="card stack" id="ann-form"><h3>New announcement</h3>
+        ${trainer && !D.batches.length ? `<div class="card"><h3>New announcement</h3><div class="muted">${noBatch()}</div></div>` : `<form class="card stack" id="ann-form"><h3>New announcement</h3>
           <div><label>Title</label><input name="title" required maxlength="80"></div>
           <div><label>Message</label><textarea name="body" required></textarea></div>
           <div><label>Who sees it</label><select name="batch_id">${D.role === 'trainer' ? '' : '<option value="">Everyone</option>'}${D.batches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>
-          <button type="submit">Post</button></form>
+          <button type="submit">Post</button></form>`}
       </div>`;
   },
 
@@ -619,6 +770,8 @@ function leadFunnel() {
 // Add or edit a lesson: a video file (uploaded to the "lessons" bucket) or a link.
 function lessonForm(l = {}) {
   const editing = !!l.id;
+  if (!editing && D.role === 'trainer' && !D.batches.length) return toast('No batch yet: the head coach gives you your batches in Settings, Team.');
+  let uploaded = null; // [file, path]: a retry after a failed save does not upload the video again
   const m = modal(`<form class="stack" id="lf">
       <h2>${editing ? 'Edit lesson' : 'Add a lesson'}</h2>
       <div><label>Title</label><input name="title" required maxlength="120" value="${esc(l.title || '')}" placeholder="Week 3 routine, slow"></div>
@@ -636,8 +789,9 @@ function lessonForm(l = {}) {
   const err = form.querySelector('.err');
   form.querySelector('[data-del]')?.addEventListener('click', async () => {
     if (!confirm(`Delete "${l.title}"? Families will not see it any more.`)) return;
-    try { await s.removeFile(l.storage_path, 'lessons').catch(() => {}); await s.remove('lessons', l.id); D.lessons = await s.list('lessons'); m.close(); render(); toast('Lesson deleted'); }
-    catch (e) { err.textContent = e.message; }
+    // The row first: if that fails the lesson still plays. A file left behind only uses space.
+    try { await s.remove('lessons', l.id); await s.removeFile(l.storage_path, 'lessons').catch(() => {}); D.lessons = await s.list('lessons'); m.close(); render(); toast('Lesson deleted'); }
+    catch (e) { err.textContent = 'Could not delete: ' + e.message; }
   });
   form.onsubmit = async e => {
     e.preventDefault();
@@ -653,9 +807,12 @@ function lessonForm(l = {}) {
       if (editing) await s.update('lessons', l.id, { ...row, ...(l.storage_path ? {} : { link: link || l.link }) });
       else {
         if (file) {
-          const bar = form.querySelector('.bar'); bar.hidden = false;
-          const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'mp4';
-          row.storage_path = await s.upload(file, `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`, p => { bar.firstElementChild.style.width = Math.round(p * 100) + '%'; }, 'lessons');
+          if (uploaded?.[0] !== file) {
+            const bar = form.querySelector('.bar'); bar.hidden = false;
+            const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'mp4';
+            uploaded = [file, await s.upload(file, `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`, p => { bar.firstElementChild.style.width = Math.round(p * 100) + '%'; }, 'lessons')];
+          }
+          row.storage_path = uploaded[1];
         } else row.link = link;
         await s.insert('lessons', row);
       }
@@ -684,6 +841,19 @@ function teamCard() {
       <div class="row"><span class="grow"></span><button type="submit">Save</button></div>
     </form>
   </div>`;
+}
+
+// What this person's notifications are about (coach-push sends by role).
+const notifyWhat = () => (D.role === 'trainer' ? 'for each new practice video from your batches, even with the portal closed.'
+  : D.role === 'admin' ? 'for new trial requests, a parent\'s "I\'ve paid" and online payments, even with the portal closed.'
+  : 'for new trial requests, payments and practice videos, even with the portal closed.');
+// Trainers and the front desk have no Settings page: they turn notifications on or off here (menu, "Notifications").
+function notifyPanel() {
+  const m = modal(`<h2>Notifications on this device</h2><div class="small muted">A notification ${notifyWhat()} Turn it on in each browser you use.</div>
+    <div id="notify-status" class="row" style="align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap"><span class="muted small">Checking…</span></div>
+    <button class="ghost" data-close style="margin-top:16px;width:100%">Done</button>`);
+  m.el.addEventListener('click', onClick);
+  showNotify();
 }
 
 async function showNotify() {
@@ -743,17 +913,21 @@ let callFetch = null;
 function refreshCalls() {
   return (callFetch ||= (async () => {
     try {
+      if (stale && !busy()) render();
       const sig = () => JSON.stringify([D.meetings.map(m => [m.id, m.status, m.starts_at, m.duration_min]), D.invites.map(i => [i.meeting_id, i.student_id, i.joined_at])]);
       const before = sig();
       const liveBefore = counts().calls;
-      [D.meetings, D.invites] = await Promise.all([s.list('meetings', {}, { order: 'starts_at', asc: true }), s.list('meeting_invites', {}, { order: null })]);
-      if (sig() !== before && (['calls', 'dashboard'].includes(page()) || counts().calls !== liveBefore)) render();
+      const w = writes;
+      const [mts, inv] = await Promise.all([s.list('meetings', {}, { order: 'starts_at', asc: true }), s.list('meeting_invites', {}, { order: null })]);
+      if (pendingWrites || writes !== w) return; // the coach just changed a call: keep theirs, the next round fetches again
+      [D.meetings, D.invites] = [mts, inv];
+      if (sig() !== before && (['calls', 'dashboard'].includes(current()) || counts().calls !== liveBefore)) quietRender();
     } catch { /* offline: keep what is shown */ } finally { callFetch = null; }
   })());
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201703');
+  const { openCall } = await import('../lib/call.js?v=202612210049');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -770,21 +944,25 @@ async function endCall(m) {
 
 async function createCall({ title, kind, batch_id = null, students, starts_at, duration_min }) {
   const m = await s.insert('meetings', { title, kind, batch_id, starts_at, duration_min, status: 'scheduled' });
+  try { D.invites.push(...await s.insertMany('meeting_invites', students.map(id => ({ meeting_id: m.id, student_id: id })))); }
+  catch (err) { await s.remove('meetings', m.id).catch(() => {}); throw err; } // no half-made call left behind
   D.meetings.push(m);
-  D.invites.push(...await s.insertMany('meeting_invites', students.map(id => ({ meeting_id: m.id, student_id: id }))));
   return m;
 }
 
 // Dashboard: today's class as a video call for the whole batch (reused if one is already open today).
+let starting = false; // a second tap while the first is saving would make a second call (two rings)
 async function startClass(batchId) {
+  if (starting) return;
   const b = batchById(batchId);
   let m = D.meetings.find(x => x.kind === 'batch' && x.batch_id === batchId && x.status !== 'ended' && istDate(x.starts_at) === today());
+  starting = true;
   try {
     m ||= await createCall({
       title: b.name, kind: 'batch', batch_id: b.id, students: active().filter(st => st.batch_id === b.id).map(st => st.id),
       starts_at: new Date().toISOString(), duration_min: Math.min(240, Math.max(5, Number(b.duration_min) || 30)),
     });
-  } catch (err) { return toast('Could not start: ' + err.message); }
+  } catch (err) { return toast('Could not start: ' + err.message); } finally { starting = false; }
   startCall(m);
 }
 
@@ -818,6 +996,7 @@ function waInvites(m) {
 
 function callForm() {
   const kids = active();
+  if (!kids.length) return toast(D.role === 'trainer' ? 'No students in your batches yet.' : 'No active students yet: add students first.');
   const groups = [...D.batches.map(b => ({ name: b.name, id: b.id, kids: kids.filter(st => st.batch_id === b.id) })),
     { name: 'No batch', id: 'none', kids: kids.filter(st => !batchById(st.batch_id)) }].filter(g => g.kids.length);
   const soon = new Date(Date.now() + 3600e3).toISOString();
@@ -919,16 +1098,20 @@ function callTimeForm(mt) {
     const duration = Number(f.duration_min) || 30;
     if (!f.date || !f.time) return toast('Pick the date and time.');
     if (duration < 5 || duration > 240) return toast('Length must be 5 to 240 minutes.');
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
     try {
       Object.assign(mt, await s.update('meetings', mt.id, { starts_at: fromIst(f.date, f.time), duration_min: duration }));
       m.close(); toast('Saved'); render();
-    } catch (err) { toast('Could not save: ' + err.message); }
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
   };
 }
 
-function attRow(st, b, date) {
-  const a = D.attendance.find(x => x.student_id === st.id && x.date === date && x.status === 'present');
-  return `<div class="item"><button class="tick ${a ? 'on' : ''}" data-tick="${st.id}|${date}|${b.id}" aria-label="Present">✓</button>
+// One child in a class list. got: child id -> that day's present row (presentMap). A role that may not
+// mark attendance (the front desk, supabase/roles.sql) sees the tick without a button.
+function attRow(st, b, date, got) {
+  const a = got.get(st.id);
+  return `<div class="item">${can('attendance') ? `<button class="tick ${a ? 'on' : ''}" data-tick="${st.id}|${date}|${b.id}" aria-label="Present">✓</button>`
+    : `<span class="tick ${a ? 'on' : ''}" aria-label="${a ? 'Present' : 'Not checked in'}">✓</span>`}
     <span class="grow"><b>${esc(st.name)}</b></span>
     <span class="small muted">${a ? (a.method === 'self' ? 'Checked in ' + (a.checked_in_at ? new Date(a.checked_in_at).toLocaleTimeString('en-IN', { timeZone: CONFIG.timeZone, hour: 'numeric', minute: '2-digit' }) : '') : 'Marked by coach') : ''}</span></div>`;
 }
@@ -954,22 +1137,48 @@ function feeReport() {
     <tbody>${L.map(x => `<tr><td>${fmtMonth(x.m)}</td><td>${money(x.billed)}</td><td>${money(x.got)}</td><td>${x.left ? `<b>${money(x.left)}</b>` : '-'}</td><td>${x.online || '-'}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
-function feesCsv() {
-  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['Month', 'Student', 'Batch', 'Parent', 'Phone', 'Amount', 'Status', 'Due on', 'Paid on', 'Method', 'Reference', 'Receipt', 'Note'];
-  const lines = [...D.fees].sort((a, b) => b.month.localeCompare(a.month)).map(f => {
-    const st = studentById(f.student_id); const p = parentById(st?.parent_id);
-    return [f.month, st?.name, batchById(st?.batch_id)?.name, p?.full_name, p?.phone, f.amount, FEE_LABEL[feeState(f)], f.due_on, f.paid_on, f.method, f.reference || f.claim_ref, f.receipt_no, f.note].map(q).join(',');
-  });
-  const blob = new Blob(['\ufeff' + [head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `dawnce-fees-${today()}.csv` });
+// A CSV file for Excel or Google Sheets, made in the browser from the rows already loaded.
+// A cell that starts with = + - @ gets a ' in front, so a name or UPI reference a parent typed
+// can never run as a formula.
+function downloadCsv(name, rows) {
+  const q = v => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return `"${x.replace(/"/g, '""')}"`; };
+  const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+function feesCsv() {
+  const head = ['Month', 'Student', 'Batch', 'Parent', 'Phone', 'Amount', 'Status', 'Due on', 'Paid on', 'Method', 'Reference', 'Receipt', 'Note'];
+  const lines = [...D.fees].sort((a, b) => b.month.localeCompare(a.month)).map(f => {
+    const st = studentById(f.student_id); const p = parentById(st?.parent_id);
+    return [f.month, st?.name, batchById(st?.batch_id)?.name, p?.full_name, p?.phone, f.amount, FEE_LABEL[feeState(f)], f.due_on, f.paid_on, f.method, f.reference || f.claim_ref, f.receipt_no, f.note];
+  });
+  downloadCsv(`dawnce-fees-${today()}.csv`, [head, ...lines]);
+}
+
+// Attendance register of the chosen batch and month: P = present, as on the page.
+function attendanceCsv() {
+  const b = batchById(UI.attBatch);
+  if (!b) return toast('Pick a batch first.');
+  const dates = Array.from({ length: daysInMonth(UI.regMonth) }, (_, i) => `${UI.regMonth}-${String(i + 1).padStart(2, '0')}`);
+  const present = new Set(D.attendance.filter(a => a.status === 'present').map(a => a.student_id + '|' + a.date));
+  const head = ['Student', ...dates.map(d => `${Number(d.slice(8))} ${DAY_NAMES[new Date(d + 'T00:00:00Z').getUTCDay()]}${runsOn(b, d) ? '' : ' (no class)'}`), 'Present'];
+  const lines = active().filter(st => st.batch_id === b.id).map(st => {
+    const marks = dates.map(d => (present.has(st.id + '|' + d) ? 'P' : ''));
+    return [st.name, ...marks, marks.filter(Boolean).length];
+  });
+  downloadCsv(`dawnce-attendance-${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'batch'}-${UI.regMonth}.csv`, [head, ...lines]);
+}
+const hostOf = url => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return 'link'; } };
+
 // ================= actions =================
 
+const ticking = new Set(); // a second tap while the first is saving would add the child twice
 async function togglePresent(studentId, date, batchId) {
+  const key = studentId + '|' + date;
+  if (ticking.has(key)) return;
+  ticking.add(key);
   const existing = D.attendance.find(a => a.student_id === studentId && a.date === date);
   try {
     if (existing) {
@@ -978,7 +1187,14 @@ async function togglePresent(studentId, date, batchId) {
     } else {
       D.attendance.push(await s.insert('attendance', { student_id: studentId, batch_id: batchId, date, status: 'present', method: 'coach', checked_in_at: null }));
     }
-  } catch (err) { toast('Could not save: ' + err.message); }
+  } catch (err) { toast('Could not save: ' + err.message); } finally { ticking.delete(key); }
+  render();
+}
+
+// Older attendance than the portal loaded (12 months): fetch from that month on, then draw again.
+async function olderAttendance(from) {
+  toast('Loading older attendance…');
+  try { D.attendance = await LISTS.attendance(from); attFrom = from; } catch (err) { return toast('Could not load that month: ' + err.message); }
   render();
 }
 
@@ -990,6 +1206,7 @@ async function onClick(e) {
   if (t.closest('.nav')) $('#shell')?.classList.remove('open');
   if (act === 'signout') { await disableWebPush(s).catch(() => {}); await s.signOut(); return location.reload(); }
   if (act === 'notify-later') { localStorage.setItem('dawnce-notify-later', '1'); return render(); }
+  if (act === 'notify-panel') return notifyPanel();
   if (act === 'notify-on') {
     t.disabled = true;
     try {
@@ -997,12 +1214,15 @@ async function onClick(e) {
       toast(st === 'on' ? 'Notifications are on for this browser' : st === 'blocked' ? 'Notifications are blocked: allow them in the address bar' : 'Notifications stay off');
     } catch (err) { toast('Could not turn on: ' + err.message); }
     localStorage.setItem('dawnce-notify-later', '1');
-    return page() === 'settings' ? showNotify() : render();
+    return $('#notify-status') ? showNotify() : render();
   }
   if (act === 'notify-off') { await disableWebPush(s); toast('Notifications are off for this browser'); return showNotify(); }
   if (act === 'notify-test') {
-    const r = await navigator.serviceWorker.getRegistration('sw.js');
-    await r?.showNotification('Dawnce: notifications work', { body: 'New trial requests, payments and videos will show like this.', icon: '../assets/icon-192.png' });
+    try {
+      const r = await navigator.serviceWorker.getRegistration('sw.js');
+      if (!r) return toast('Turn notifications on first.');
+      await r.showNotification('Dawnce: notifications work', { body: 'New trial requests, payments and videos will show like this.', icon: '../assets/icon-192.png' });
+    } catch (err) { toast('Could not show it: ' + err.message); }
     return;
   }
   if (act === 'demo-reset') { await s.reset(); return location.reload(); }
@@ -1012,29 +1232,47 @@ async function onClick(e) {
   const reg = d('data-reg');
   if (reg) { const [sid, date] = reg.split('|'); return togglePresent(sid, date, UI.attBatch); }
   if (act === 'all-present') {
+    const btn = t.closest('button');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    let failed = 0;
     for (const st of active().filter(x => x.batch_id === UI.attBatch)) {
-      if (!D.attendance.some(a => a.student_id === st.id && a.date === UI.attDate)) {
-        D.attendance.push(await s.insert('attendance', { student_id: st.id, batch_id: UI.attBatch, date: UI.attDate, status: 'present', method: 'coach', checked_in_at: null }));
-      }
+      if (D.attendance.some(a => a.student_id === st.id && a.date === UI.attDate)) continue;
+      try { D.attendance.push(await s.insert('attendance', { student_id: st.id, batch_id: UI.attBatch, date: UI.attDate, status: 'present', method: 'coach', checked_in_at: null })); } catch { failed++; }
     }
+    if (failed) toast(`${failed} could not be saved. Check the internet and tap again.`);
     return render();
   }
+  if (act === 'att-csv') return attendanceCsv();
 
   const vf = d('data-vf');
-  if (vf) { UI.vidFilter = vf; return render(); }
+  if (vf) { UI.vidFilter = vf; UI.vidShow = 40; return render(); }
+  if (act === 'more-videos') { UI.vidShow += 40; return render(); }
+  const dv = d('data-del-video');
+  if (dv) {
+    // Coach only (the database refuses others): the file first, then the row with its stars and feedback.
+    const v = D.videos.find(x => x.id === dv);
+    if (!v || !confirm(`Delete this practice video of ${studentById(v.student_id)?.name || 'this child'}? Its stars and feedback go too.`)) return;
+    try { await s.removeFile(v.storage_path); await s.remove('videos', v.id); } catch (err) { return toast('Could not delete: ' + err.message); }
+    D.videos = D.videos.filter(x => x.id !== v.id);
+    toast('Video deleted');
+    return render();
+  }
   const sample = d('data-sample');
   if (sample) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201703')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612210049')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
   if (load) {
     const v = D.videos.find(x => x.id === load);
-    const url = await s.mediaUrl(v.storage_path);
-    $('#ph-' + load).outerHTML = url ? `<video src="${esc(url)}" controls autoplay playsinline></video>` : '<div class="ph">Video file not found</div>';
+    let url = '';
+    try { url = await s.mediaUrl(v.storage_path); } catch (err) { return toast('Could not open the video: ' + err.message); }
+    const box = $('#ph-' + load);
+    if (box) box.outerHTML = url ? `<video src="${esc(url)}" controls autoplay playsinline></video>` : '<div class="ph">Video file not found</div>';
     return;
   }
   const card = t.closest('.vcard');
@@ -1054,11 +1292,14 @@ async function onClick(e) {
     const v = D.videos.find(x => x.id === card.dataset.vid);
     const stars = Number(card.dataset.stars || v.stars || 0);
     if (!stars) return toast('Pick 1 to 3 stars first.');
+    const btn = t.closest('button');
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
       Object.assign(v, await s.update('videos', v.id, { stars, feedback: card.querySelector('[data-fb]').value.trim(), status: 'reviewed', reviewed_at: new Date().toISOString() }));
       toast('Review sent');
       render();
-    } catch (err) { toast('Could not save: ' + err.message); }
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
     return;
   }
 
@@ -1087,6 +1328,15 @@ async function onClick(e) {
   if (es) return studentForm(studentById(es));
   const ac = d('data-add-child');
   if (ac) return studentForm({ parent_id: ac });
+  const dl = d('data-del-lead');
+  if (dl) {
+    const l = D.leads.find(x => x.id === dl);
+    if (!l || !confirm(`Delete the lead "${l.name}"? To keep it in the numbers, set it to "Not now" instead.`)) return;
+    try { await s.remove('leads', l.id); } catch (err) { return toast('Could not delete: ' + err.message); }
+    D.leads = D.leads.filter(x => x.id !== l.id);
+    toast('Lead deleted');
+    return render();
+  }
   const conv = d('data-convert');
   if (conv) {
     const l = D.leads.find(x => x.id === conv);
@@ -1096,6 +1346,7 @@ async function onClick(e) {
   const te = d('data-team-edit');
   if (te) {
     const p = D.profiles.find(x => x.id === te), f = $('#team-form');
+    if (!p || !f) return;
     f.email.value = p.email || ''; f.role.value = p.role;
     f.querySelectorAll('[name=tb]').forEach(c => { c.checked = D.batchTrainers.some(x => x.user_id === p.id && x.batch_id === c.value); });
     f.querySelector('[data-team-batches]').hidden = p.role !== 'trainer';
@@ -1109,7 +1360,8 @@ async function onClick(e) {
   if (lp) {
     const l = D.lessons.find(x => x.id === lp);
     const url = await s.mediaUrl(l.storage_path, 'lessons').catch(() => '');
-    $('#lph-' + lp).outerHTML = url ? `<video src="${esc(url)}" controls autoplay playsinline></video>` : '<div class="ph">Video file not found</div>';
+    const box = $('#lph-' + lp);
+    if (box) box.outerHTML = url ? `<video src="${esc(url)}" controls autoplay playsinline></video>` : '<div class="ph">Video file not found</div>';
     return;
   }
   if (act === 'add-batch') return batchForm();
@@ -1117,6 +1369,7 @@ async function onClick(e) {
   if (eb) return batchForm(batchById(eb));
   if (act === 'add-lead') return leadForm();
   if (act === 'make-fees') {
+    t.closest('button').disabled = true;
     try {
       const n = await s.makeMonthFees(UI.feeMonth);
       D.fees = await s.list('fees', {}, { order: 'month' });
@@ -1133,6 +1386,7 @@ async function onClick(e) {
   const cf = d('data-confirm-fee');
   if (cf) {
     const f = D.fees.find(x => x.id === cf);
+    t.closest('button').disabled = true;
     try { Object.assign(f, await s.update('fees', f.id, { status: 'paid', method: 'UPI', paid_on: today(), reference: f.claim_ref || null })); toast(`Confirmed. Receipt ${f.receipt_no || ''} sent.`); } catch (err) { toast('Could not save: ' + err.message); }
     return render();
   }
@@ -1155,8 +1409,9 @@ async function onClick(e) {
   if (nf) return feeForm({ student_id: nf, month: UI.feeMonth, amount: D.settings.fee_monthly, status: 'due' });
   const da = d('data-del-ann');
   if (da && confirm('Delete this announcement?')) {
-    await s.remove('announcements', da);
+    try { await s.remove('announcements', da); } catch (err) { return toast('Could not delete: ' + err.message); }
     D.announcements = D.announcements.filter(a => a.id !== da);
+    toast('Deleted');
     return render();
   }
 }
@@ -1165,18 +1420,24 @@ async function onChange(e) {
   const t = e.target;
   const key = t.dataset.ui;
   if (key) {
+    if (t.type === 'search') return; // filtered while typing (findRows)
+    if (!t.value && /^(attDate|regMonth|feeMonth|rewMonth)$/.test(key)) return render(); // a cleared picker keeps its date
     UI[key] = t.value;
     if (key === 'attDate' && t.value) UI.regMonth = monthOf(t.value);
     if (key === 'regMonth' && t.value) UI.attDate = t.value === monthOf(today()) ? today() : `${t.value}-01`;
     render();
-    if (key === 'q') { const el = $('[data-ui=q]'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    const month = { attDate: UI.regMonth, regMonth: UI.regMonth, rewMonth: UI.rewMonth }[key];
+    if (month && month + '-01' < attFrom) olderAttendance(month + '-01');
     return;
   }
   const leadRow = t.closest('[data-lead]');
   if (leadRow && (t.matches('[data-lead-status]') || t.matches('[data-lead-notes]'))) {
     const l = D.leads.find(x => x.id === leadRow.dataset.lead);
     const patch = t.matches('[data-lead-status]') ? { status: t.value } : { notes: t.value };
-    try { Object.assign(l, await s.update('leads', l.id, patch)); toast('Saved'); } catch (err) { toast('Could not save: ' + err.message); }
+    try {
+      Object.assign(l, await s.update('leads', l.id, patch)); toast('Saved');
+      if (!patch.status) t.defaultValue = t.value; // saved: no longer counts as typing (busy)
+    } catch (err) { toast('Could not save: ' + err.message); }
     if (patch.status) render();
   }
 }
@@ -1186,9 +1447,13 @@ root.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'ann-form') {
     const f = formData(e.target);
-    D.announcements.unshift(await s.insert('announcements', { title: f.title, body: f.body, batch_id: f.batch_id || null }));
-    toast('Posted');
-    render();
+    if (!f.title || !f.body) return toast('Write a title and a message.');
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    try {
+      D.announcements.unshift(await s.insert('announcements', { title: f.title, body: f.body, batch_id: f.batch_id || null }));
+      toast('Posted');
+      render();
+    } catch (err) { btn.disabled = false; toast('Could not post: ' + err.message); }
   }
   if (e.target.id === 'team-form') {
     const f = e.target;
@@ -1204,19 +1469,28 @@ root.addEventListener('submit', async e => {
   }
   if (e.target.id === 'pay-keys-form') {
     const f = formData(e.target);
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
     try {
       await s.setPaymentKeys(f.key_id, f.key_secret || null, f.webhook_secret || null);
       D.settings = await s.getSettings();
       toast('Payment keys saved');
       render();
-    } catch (err) { toast('Could not save: ' + err.message); }
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
     return;
   }
   if (e.target.id === 'settings-form') {
     const f = formData(e.target);
-    if (f.fee_due_day != null && (f.fee_due_day < 1 || f.fee_due_day > 28)) return toast('The due day must be from 1 to 28.');
-    try { await s.saveSettings(f); } catch (err) { return toast('Could not save: ' + err.message); }
-    D.settings = await s.getSettings();
+    const empty = [...e.target.querySelectorAll('[data-num]')].find(el => el.value === '');
+    if (empty) { empty.focus(); return toast('Fill in every number (0 is fine).'); }
+    if (f.fee_due_day < 1 || f.fee_due_day > 28) return toast('The due day must be from 1 to 28.');
+    if (!(f.badge_silver <= f.badge_gold && f.badge_gold <= f.badge_platinum)) return toast('Badges go up: Silver, then Gold, then Platinum.');
+    if (f.coach_whatsapp) {
+      const p = cleanPhone(f.coach_whatsapp);
+      if (!p) return toast('Check the WhatsApp number: 10 digits, or + and the country code.');
+      f.coach_whatsapp = p; // saved as "+91 98765 43210", like the parents' numbers
+    }
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    try { await s.saveSettings(f); D.settings = await s.getSettings(); } catch (err) { btn.disabled = false; return toast('Could not save: ' + err.message); }
     setCheckinOpen(D.settings.checkin_open_min);
     toast('Settings saved');
     render();
@@ -1227,9 +1501,14 @@ root.addEventListener('submit', async e => {
 
 function studentForm(st = {}, fromLead = null) {
   const editing = Boolean(st.id);
+  // Families, "+ Add child": the child may already be a student without a parent (added under
+  // Students, or from a lead). Linking that one keeps one record of the child.
+  const loose = !editing && st.parent_id ? D.students.filter(x => !x.parent_id && x.status !== 'left') : [];
   const m = modal(`
     <h2>${editing ? 'Edit student' : 'Add student'}</h2>
     <form class="stack" id="sf">
+      ${loose.length ? `<div><label>Already added as a student?</label><select name="link_id"><option value="">No: a new child</option>${loose.map(x => `<option value="${x.id}">${esc(x.name)}${batchById(x.batch_id) ? ' · ' + esc(batchById(x.batch_id).name) : ''}</option>`).join('')}</select>
+        <div class="small faint">Pick the child to link them to this parent. The rest of this form is then not used.</div></div>` : ''}
       <div class="grid2"><div><label>Child's name</label><input name="name" required value="${esc(st.name || '')}"></div>
         <div><label>Age</label><input name="age" type="number" min="3" max="80" data-num value="${esc(st.age ?? '')}"></div></div>
       <div><label>Monthly fee for this child (₹, optional)</label><input name="fee" type="number" min="0" data-num value="${esc(st.fee ?? '')}" placeholder="Default: batch or Settings">
@@ -1243,22 +1522,40 @@ function studentForm(st = {}, fromLead = null) {
       <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
   const form = m.el.querySelector('#sf');
+  form.elements.link_id?.addEventListener('change', e => { form.elements.name.required = !e.target.value; });
   form.onsubmit = async e => {
     e.preventDefault();
-    const f = formData(form);
+    const { link_id: linkId, ...f } = formData(form);
+    const btn = form.querySelector('[type=submit]');
+    if (linkId) {
+      const x = studentById(linkId);
+      btn.disabled = true;
+      try { Object.assign(x, await s.update('students', x.id, { parent_id: st.parent_id })); } catch (err) { btn.disabled = false; return toast('Could not save: ' + err.message); }
+      m.close(); toast(`${x.name} is linked to this parent`); return render();
+    }
     if (!f.name) return toast('Enter a name.');
+    if (!f.joined_on) return toast('Pick the date they joined.');
+    if (!st.id && D.students.some(x => x.name.trim().toLowerCase() === f.name.toLowerCase())
+      && !confirm(`A student named "${f.name}" is already on the list. Add another one?`)) return;
     const row = { ...f, batch_id: f.batch_id || null, parent_id: f.parent_id || null };
+    btn.disabled = true;
     try {
-      if (editing) Object.assign(st, await s.update('students', st.id, row));
-      else D.students.push(await s.insert('students', row));
-      if (fromLead) Object.assign(fromLead, await s.update('leads', fromLead.id, { status: 'joined' }));
-      D.students.sort((a, b) => a.name.localeCompare(b.name));
-      m.close(); toast('Saved'); render();
-    } catch (err) { toast('Could not save: ' + err.message); }
+      // After a failed try the child may already be saved: then the next try updates it.
+      if (st.id) Object.assign(st, await s.update('students', st.id, row));
+      else { Object.assign(st, await s.insert('students', row)); D.students.push(st); }
+    } catch (err) { btn.disabled = false; return toast('Could not save: ' + err.message); }
+    let note = 'Saved';
+    if (fromLead) {
+      try { Object.assign(fromLead, await s.update('leads', fromLead.id, { status: 'joined' })); } catch (err) { note = 'Saved. The lead could not be set to "Joined": ' + err.message; }
+    }
+    D.students.sort((a, b) => a.name.localeCompare(b.name));
+    m.close(); toast(note); render();
   };
   form.querySelector('[data-del]')?.addEventListener('click', async () => {
     if (!confirm(`Delete ${st.name} and all their attendance, videos and fees? To keep the history, set the status to "left" instead.`)) return;
     try {
+      // Their practice video files first (only the head coach may delete files; the rows go with the child).
+      if (D.role === 'coach') for (const v of D.videos.filter(x => x.student_id === st.id && x.storage_path)) await s.removeFile(v.storage_path).catch(() => {});
       await s.remove('students', st.id);
       D.students = D.students.filter(x => x.id !== st.id);
       D.attendance = D.attendance.filter(x => x.student_id !== st.id);
@@ -1299,12 +1596,13 @@ function batchForm(b = {}) {
     f.days.sort();
     f.home_days = (f.home_days || []).filter(d => f.days.includes(d)).sort(); // a home day must be a class day
     f.home_note = f.home_note || null;
+    const btn = form.querySelector('[type=submit]'); btn.disabled = true;
     try {
       if (editing) Object.assign(b, await s.update('batches', b.id, f));
       else D.batches.push(await s.insert('batches', f));
       D.batches.sort((x, y) => x.start_time.localeCompare(y.start_time));
       m.close(); toast('Saved'); render();
-    } catch (err) { toast('Could not save: ' + err.message); }
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
   };
   form.querySelector('[data-del]')?.addEventListener('click', async () => {
     if (active().some(st => st.batch_id === b.id)) return toast('Move its students to another batch first.');
@@ -1328,7 +1626,13 @@ function leadForm() {
     e.preventDefault();
     const f = formData(e.target);
     if (!f.name) return toast('Enter a name.');
-    try { D.leads.unshift(await s.insert('leads', { ...f, status: 'new', email: '', message: '' })); m.close(); render(); } catch (err) { toast('Could not save: ' + err.message); }
+    if (f.phone) {
+      const p = cleanPhone(f.phone);
+      if (!p) return toast('Check the phone number: 10 digits, or + and the country code.');
+      f.phone = p; // "+91 98765 43210", like the trial form
+    }
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    try { D.leads.unshift(await s.insert('leads', { ...f, status: 'new', email: '', message: '' })); m.close(); toast('Lead added'); render(); } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
   };
 }
 
@@ -1351,14 +1655,19 @@ function feeForm(fee, markPaid = false) {
   form.onsubmit = async e => {
     e.preventDefault();
     const f = formData(form);
+    if (f.status === 'paid' && !f.paid_on) return toast('Pick the date it was paid.');
     const row = { amount: f.amount || 0, status: f.status, paid_on: f.status === 'paid' ? f.paid_on : null, method: f.status === 'paid' ? f.method : '', reference: f.reference || null, note: f.note || null };
+    const btn = form.querySelector('[type=submit]'); btn.disabled = true;
     try {
+      // After a failed try the fee may already be saved: then the next try updates it.
       if (fee.id) Object.assign(fee, await s.update('fees', fee.id, row));
-      else D.fees.push(await s.insert('fees', { student_id: fee.student_id, month: fee.month, ...row }));
+      else { Object.assign(fee, await s.insert('fees', { student_id: fee.student_id, month: fee.month, ...row })); D.fees.push(fee); }
       m.close(); toast('Saved'); render();
-    } catch (err) { toast('Could not save: ' + err.message); }
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + err.message); }
   };
   form.querySelector('[data-del]')?.addEventListener('click', async () => {
-    await s.remove('fees', fee.id); D.fees = D.fees.filter(x => x.id !== fee.id); m.close(); render();
+    if (!confirm(`Delete this fee${fee.receipt_no ? ` and its receipt ${fee.receipt_no}` : ''}? To keep it in the accounts, set it to "Waived" instead.`)) return;
+    try { await s.remove('fees', fee.id); } catch (err) { return toast('Could not delete: ' + err.message); }
+    D.fees = D.fees.filter(x => x.id !== fee.id); m.close(); toast('Fee deleted'); render();
   });
 }

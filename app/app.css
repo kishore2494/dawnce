@@ -1,5 +1,15 @@
 /* Mobile app layout: one column, tab bar at the bottom. */
 body { overscroll-behavior-y: none; }
+/* The base grey for small print (#5c5c5c) is about 3:1 on black: too faint to read on a
+   cheap phone outdoors. This one passes the 4.5:1 contrast rule on black and on the cards. */
+:root { --faint: #7d7d7d; }
+/* A very long name (one word, no spaces) wraps instead of running off the screen. */
+.screen, .modal { overflow-wrap: break-word; }
+/* Keyboard focus is easy to see on black. */
+button:focus-visible, .btn:focus-visible, a:focus-visible, label.btn:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+/* Tap targets at least 44px high: small text buttons, links and the month arrows. */
+.screen button.small, .modal button.small, .screen button.link, .modal button.link, .auth button.link { min-height: 44px; }
+.month-nav button { min-width: 44px; min-height: 44px; }
 /* Solid band behind the Android status bar, so scrolled cards do not run under the clock. Height is 0 in a browser. */
 .offline-bar { position: fixed; left: 12px; right: 12px; top: calc(10px + var(--sat)); z-index: 45; background: #3a2a0c; color: #ffd27a; border: 1px solid #5a4214; border-radius: 12px; padding: 10px 14px; font-size: 14px; text-align: center; }
 .offline-bar[hidden] { display: none; }
@@ -16,7 +26,7 @@ body:has(.demo-bar) .screen { padding-top: 12px; }
 .pre { white-space: pre-wrap; margin: 0; }
 
 .kids { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 4px; padding: 0 16px 4px; scrollbar-width: none; }
-.kid { background: transparent; color: var(--text); border-color: var(--line); min-height: 36px; padding: 6px 16px; font-size: 14px; }
+.kid { background: transparent; color: var(--text); border-color: var(--line); min-height: 44px; padding: 6px 16px; font-size: 14px; flex: none; white-space: nowrap; }
 .kid.on { background: var(--text); color: #000; border-color: var(--text); }
 
 .class-card h2 { margin-top: 14px; }
@@ -82,7 +92,7 @@ table.mini tr:last-child td { border-bottom: 0; }
 .rec-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .rec-view.mirror { transform: scaleX(-1); }
 .rec-top { position: absolute; left: 0; right: 0; top: 0; padding: calc(12px + var(--sat)) 14px 30px; display: flex; align-items: center; gap: 12px; background: linear-gradient(#000a, #0000); }
-.rec-x { width: 42px; min-height: 42px; padding: 0; border-radius: 50%; background: #0008; color: #fff; border: 1px solid #fff4; font-size: 18px; }
+.rec-x { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: #0008; color: #fff; border: 1px solid #fff4; font-size: 18px; }
 .rec-title { flex: 1; font-weight: 700; font-size: 15px; }
 .rec-time { font-variant-numeric: tabular-nums; font-size: 14px; background: #0008; padding: 5px 10px; border-radius: 99px; }
 .rec.on .rec-time { background: #e5322d; }
@@ -99,7 +109,7 @@ table.mini tr:last-child td { border-bottom: 0; }
 .rec [hidden] { display: none !important; }
 
 /* Language switch ("தமிழ் / English"): sign-in screen and the Me tab (lib/i18n.js) */
-.lang-switch { background: transparent; color: var(--text); border-color: var(--line); min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.lang-switch { background: transparent; color: var(--text); border-color: var(--line); min-height: 44px; padding: 6px 14px; font-size: 14px; }
 .auth-lang { display: flex; justify-content: center; margin: 0 0 12px; }
 .lang-row .lang-switch { min-height: 44px; }
 /* Tamil words are longer than English ones: smaller headings so names and titles do not get cut. */

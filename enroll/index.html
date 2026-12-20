@@ -7,7 +7,7 @@
   <title>Join Dawnce · Locker Tamizh</title>
   <meta name="description" content="Book a trial class of Dawnce, the early-morning online dance class by Locker Tamizh.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612201703">
+  <link rel="stylesheet" href="../styles/base.css?v=202612210049">
   <style>
     details.more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
     .wrap { max-width: 520px; margin: 0 auto; padding: 32px 18px 60px; }
@@ -30,7 +30,7 @@
     .steps li::marker { color: var(--muted); }
     .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 26px; }
     .top .logo { margin-bottom: 0; }
-    .lang-switch { background: transparent; color: var(--text); border-color: var(--line); min-height: 36px; padding: 6px 14px; font-size: 14px; white-space: nowrap; }
+    .lang-switch { background: transparent; color: var(--text); border-color: var(--line); min-height: 44px; padding: 6px 14px; font-size: 14px; white-space: nowrap; }
     :lang(ta) .wrap h1 { font-size: 40px; line-height: 1.15; }
   </style>
 </head>
@@ -41,19 +41,19 @@
     <h1 data-i18n="enroll.h1">Start your mornings dancing</h1>
     <p class="lead" data-i18n="enroll.lead">Dawnce is a live online dance class at sunrise. Leave your details and the coach will call you to set up a trial class.</p>
     <form id="f" class="card stack" method="post" action="#" onsubmit="return false" novalidate>
-      <div><label data-i18n="enroll.forWho">Who will dance?</label>
-        <div class="who"><label class="slot"><input type="radio" name="for" value="child" checked><span data-i18n="enroll.forChild">My child</span></label>
+      <div><label id="for-label" data-i18n="enroll.forWho">Who will dance?</label>
+        <div class="who" role="radiogroup" aria-labelledby="for-label"><label class="slot"><input type="radio" name="for" value="child" checked><span data-i18n="enroll.forChild">My child</span></label>
           <label class="slot"><input type="radio" name="for" value="self"><span data-i18n="enroll.forSelf">Me (adult)</span></label></div></div>
-      <div class="grid2"><div><label for="name" id="name-label" data-i18n="parentName">Parent's name</label><input id="name" name="name" autocomplete="name" required></div>
-        <div><label for="phone" data-i18n="waNumber">WhatsApp number</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required></div></div>
-      <div class="grid2 child-only"><div><label for="child" data-i18n="enroll.child">Who will dance? (name)</label><input id="child" name="child_name"></div>
+      <div class="grid2"><div><label for="name" id="name-label" data-i18n="parentName">Parent's name</label><input id="name" name="name" autocomplete="name" maxlength="80" required></div>
+        <div><label for="phone" data-i18n="waNumber">WhatsApp number</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210" required></div></div>
+      <div class="grid2 child-only"><div><label for="child" data-i18n="enroll.child">Who will dance? (name)</label><input id="child" name="child_name" maxlength="80"></div>
         <div><label for="age" data-i18n="enroll.age">Age group</label><select id="age" name="age_group"><option value="" data-i18n="enroll.choose">Choose</option><option value="5 to 8" data-i18n="enroll.age1">5 to 8</option><option value="9 to 12" data-i18n="enroll.age2">9 to 12</option><option value="13 to 17" data-i18n="enroll.age3">13 to 17</option><option value="Adult (18+)" data-i18n="enroll.age4">Adult (18+)</option></select></div></div>
-      <div><label data-i18n="enroll.batch">Preferred batch</label><div class="slots" id="slots"><div class="muted small" data-i18n="enroll.loadingBatches">Loading batches…</div></div></div>
+      <div><label id="batch-label" data-i18n="enroll.batch">Preferred batch</label><div class="slots" id="slots" role="radiogroup" aria-labelledby="batch-label"><div class="muted small" data-i18n="enroll.loadingBatches">Loading batches…</div></div></div>
       <details class="more"><summary data-i18n="enroll.more">More (optional)</summary><div class="stack" style="margin-top:10px">
         <div><label for="email" data-i18n="email">Email</label><input id="email" name="email" type="email" autocomplete="email"></div>
         <div><label for="msg" data-i18n="enroll.msg">Anything we should know?</label><textarea id="msg" name="message" maxlength="500"></textarea></div></div></details>
       <input name="website" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <div class="err" id="err"></div>
+      <div class="err" id="err" role="alert"></div>
       <button type="submit" data-i18n="enroll.submit">Book a trial class</button>
     </form>
   </div>
@@ -76,7 +76,11 @@
       document.title = t('enroll.pageTitle');
     }
 
-    const s = await store();
+    // The backend loads while the parent types, so "Book a trial class" works
+    // at once even on slow mobile data (it waits for the backend itself).
+    let ready;
+    const backend = () => (ready ||= store().catch(err => { ready = null; throw err; }));
+    backend().catch(() => {});
     const NAMES = { instagram: 'Instagram', ig: 'Instagram', whatsapp: 'WhatsApp', wa: 'WhatsApp', facebook: 'Facebook', fb: 'Facebook', youtube: 'YouTube', yt: 'YouTube', google: 'Google', website: 'Website' };
     const given = (new URLSearchParams(location.search).get('src') || '').trim().slice(0, 40);
     const src = given ? (NAMES[given.toLowerCase()] || given) : (document.referrer.includes('instagram') ? 'Instagram' : 'Website');
@@ -92,7 +96,8 @@
       $('#f').classList.toggle('self', self);
       $('#name-label').textContent = t(self ? 'enroll.yourName' : 'parentName');
     });
-    try {
+    const loaded = (async () => { try {
+      const s = await backend();
       // Visitors may read only batch times and the coach's WhatsApp number.
       const contact = s.demo ? s.getSettings() : s.list('public_contact', {}, { order: null }).then(r => r[0] || {});
       const [batches, st] = await Promise.all([s.list(s.demo ? 'batches' : 'public_batches', {}, { order: 'start_time', asc: true }), contact.catch(() => ({}))]);
@@ -103,7 +108,7 @@
         + `<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>${t('enroll.notSure')}</span></label>`;
     } catch {
       $('#slots').innerHTML = `<label class="slot"><input type="radio" name="preferred_batch" value="" checked><span>${t('enroll.anyBatch')}</span></label>`;
-    }
+    } })();
 
     $('#f').onsubmit = async e => {
       e.preventDefault();
@@ -114,21 +119,26 @@
       const self = f.for === 'self';
       delete f.for;
       if (self) { f.for_self = true; f.child_name = f.name; f.age_group = 'Adult (18+)'; }
-      if (!f.name) return ($('#err').textContent = t('enroll.errName'));
+      // Say what to fix, and put the cursor there.
+      if (!f.name) { $('#err').textContent = t('enroll.errName'); return $('#name').focus(); }
       const phone = cleanPhone(f.phone);
-      if (!phone) return ($('#err').textContent = t('enroll.errPhone'));
+      if (!phone) { $('#err').textContent = t('enroll.errPhone'); return $('#phone').focus(); }
       f.phone = phone;
       const btn = e.target.querySelector('[type=submit]');
+      if (btn.disabled) return;
       btn.disabled = true;
+      $('#err').textContent = '';
       try {
+        const s = await backend();
         await s.addLead({ ...f, source: src });
+        await Promise.race([loaded, new Promise(ok => setTimeout(ok, 3000))]); // the coach's WhatsApp number, if still loading
         const wa = waLink(settings.coach_whatsapp, self ? t('enroll.waSelf', { program: CONFIG.programName, name: f.name }) : f.child_name
           ? t('enroll.wa', { program: CONFIG.programName, child: f.child_name, name: f.name })
           : t('enroll.waNoChild', { program: CONFIG.programName, name: f.name }));
         $('#root').innerHTML = `<div class="done"><canvas class="done-dancer" aria-hidden="true"></canvas>
           <h1>${t('enroll.thanks', { name: esc(f.name) })}</h1>
           <p class="lead">${f.child_name && !self ? t('enroll.requestFor', { child: esc(f.child_name) }) : t('enroll.requestA')}</p>
-          <ol class="steps"><li>${t('enroll.step1', { phone: `<b>${esc(f.phone)}</b>` })}</li><li>${t('enroll.step2')}</li><li>${t('enroll.step3')}</li></ol>
+          <ol class="steps"><li>${t('enroll.step1', { phone: `<b>${esc(f.phone)}</b>` })}</li><li>${t('enroll.step2')}</li><li>${t(self ? 'enroll.step3Self' : 'enroll.step3')}</li></ol>
           ${wa ? `<a class="btn" href="${esc(wa)}">${t('enroll.sayHi')}</a>` : ''}</div>`;
         scrollTo(0, 0);
         import('../lib/dancer.js').then(m => m.mountDancer($('.done-dancer'), { height: 0.9, base: 0.96 })).catch(() => {});

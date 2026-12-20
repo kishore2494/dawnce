@@ -1,32 +1,35 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612201703';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201703';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612201703';
-import { CONFIG } from '../config.js?v=202612201703';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612201703';
+import { store, isDemo } from '../lib/store.js?v=202612210049';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612210049';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612210049';
+import { CONFIG } from '../config.js?v=202612210049';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612210049';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612201703';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612201703';
+} from '../lib/util.js?v=202612210049';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612210049';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612201703';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612201703';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612201703';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612210049';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612210049';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612210049';
 
 useLang();
 const root = $('#root');
 root.innerHTML = `<div class="auth"><div class="muted">${t('loading')}</div></div>`;
 const S = { tab: 'today', month: monthOf(today()), picking: 0 };
 let s;
+// The sign-in ran out (signed out on another phone, password changed, account
+// deleted): the server then refuses with one of these errors.
+const signedOut = err => /permission denied|jwt|not authenticated|401/i.test(err?.message || '') || err?.message === t('err.signInAgain');
 
 init();
 
 // The app could not start: the sign-in ran out, or there is no internet.
 async function startFailed(err) {
   // The sign-in ran out (password changed, long time away): sign in again.
-  if (/permission denied|jwt|not authenticated|401/i.test(err?.message || '')) {
+  if (signedOut(err)) {
     await s.signOut().catch(() => {});
     toast(t('err.signInAgain'));
     return showAuth();
@@ -37,8 +40,28 @@ async function startFailed(err) {
   root.onclick = e => { if (e.target.closest('[data-act=retry]')) location.reload(); };
 }
 
+// The sign-in ran out while the app was open: start again at the sign-in screen.
+// Only when the session is really gone; a single refused request is just shown.
+async function signInAgain(err) {
+  if (await s.session().catch(() => true)) { if (err) toast(err.message); return; }
+  await s.signOut().catch(() => {});
+  try { sessionStorage.setItem('dawnce-signin-again', '1'); } catch { /* storage blocked */ }
+  location.reload();
+}
+
 async function init() {
-  s = await store();
+  // Very slow mobile data: after 20 seconds say so, with "Try again", instead of a
+  // "Loading…" that never ends. The app still opens if the data arrives later.
+  const slow = setTimeout(() => {
+    root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
+      <p>${t('err.slow')}</p><button data-act="retry">${t('retry')}</button></div></div>`;
+    root.onclick = e => { if (e.target.closest('[data-act=retry]')) location.reload(); };
+  }, 20000);
+  try { await start(); } finally { clearTimeout(slow); }
+}
+
+async function start() {
+  try { s = await store(); } catch (err) { return startFailed(err); } // the backend's code did not download
   let sess;
   try { sess = await s.session(); } catch (err) { return startFailed(err); }
   if (!sess) return showAuth();
@@ -129,11 +152,14 @@ function openFees() {
   refreshFees();
 }
 
-// Me tab: say so when this phone cannot ring for calls.
+// Me tab: say so when this phone cannot ring for calls. Shown again only when
+// it changed, so the card also goes away once the parent turned the setting on.
 async function checkRing() {
   const st = await ringStatus();
-  S.ringOff = !!st && (!st.notifications || !st.fullScreen);
-  if (S.ringOff && S.tab === 'me') render();
+  const off = !!st && (!st.notifications || !st.fullScreen);
+  if (off === !!S.ringOff) return;
+  S.ringOff = off;
+  if (S.tab === 'me' && S.students?.length) render();
 }
 
 // Phone reminders for this family's batches (Android app only). Once the
@@ -147,6 +173,8 @@ function remind() {
 }
 
 function showAuth() {
+  // Back here because the sign-in ran out while the app was open (signInAgain): say why.
+  try { if (sessionStorage.getItem('dawnce-signin-again')) { sessionStorage.removeItem('dawnce-signin-again'); toast(t('err.signInAgain')); } } catch { /* storage blocked */ }
   // After sign-in, go straight on to load the data: a full page reload here
   // cost about 2 seconds on a 2 GB phone.
   authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => { root.onclick = null; root.onsubmit = null; root.innerHTML = `<div class="auth"><div class="muted">${t('loading')}</div></div>`; init(); } });
@@ -220,7 +248,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612201703').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612210049').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -238,7 +266,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612201703');
+  const { openCall } = await import('../lib/call.js?v=202612210049');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -247,13 +275,14 @@ const batchOf = st => S.batches.find(b => b.id === st?.batch_id);
 // ---------- layout ----------
 
 function render() {
+  if (S.closed) return; // the account was just deleted: keep the "deleted" screen
   if (!S.students.length) return renderWaiting();
   const tabs = [['today', t('tab.today'), iconSun], ['practice', t('tab.practice'), iconCam], ['progress', t('tab.progress'), iconStar], ['me', t('tab.me'), iconUser]];
   root.innerHTML = `
     ${demoBar(async () => { await s.reset(); location.reload(); })}
     <main class="screen" id="screen">${views[S.tab]()}</main>
     <nav class="tabbar">${tabs.map(([k, label, icon]) => `
-      <button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}" aria-label="${label}">${icon()}<span>${label}</span></button>`).join('')}
+      <button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon()}<span>${label}</span></button>`).join('')}
     </nav>`;
   if (S.tab === 'progress') loadLeaderboard();
 }
@@ -261,9 +290,12 @@ function render() {
 function childSwitcher() {
   if (S.students.length < 2) return '';
   return `<div class="kids">${S.students.map(st => `
-    <button class="kid ${st.id === S.childId ? 'on' : ''}" data-child="${st.id}">${esc(st.name)}</button>`).join('')}</div>`;
+    <button class="kid ${st.id === S.childId ? 'on' : ''}" data-child="${st.id}" aria-pressed="${st.id === S.childId}">${esc(st.name)}</button>`).join('')}</div>`;
 }
 
+// Signed up, but no child linked yet. The language switch and "Delete my account"
+// are here too: a parent whose child is never added must still be able to delete
+// the account inside the app (Google Play).
 function renderWaiting() {
   const p = S.session.profile || {};
   const wa = waLink(S.settings.coach_whatsapp, t('wait.wa', { who: p.full_name || S.session.user.email }));
@@ -277,6 +309,8 @@ function renderWaiting() {
         <button class="ghost" data-act="refresh">${t('wait.refresh')}</button>
       </div>
       <div style="margin-top:24px;text-align:center"><button class="link" data-act="signout">${t('signOut')}</button></div>
+      <div class="lang-row" style="margin-top:12px">${langSwitch('ghost wide')}</div>
+      <p class="small center" style="margin-top:16px"><a class="faint" href="../privacy/" target="_blank" rel="noopener">${t('privacy')}</a> · <button class="link small faint" data-act="delete-account">${t('del.link')}</button></p>
     </main>`;
 }
 
@@ -289,7 +323,7 @@ const views = {
     const td = today();
     const state = classState(b);
     const done = S.attendance.find(a => a.student_id === st.id && a.date === td && a.status === 'present');
-    const ms = monthStats(st.id, S.month, S.attendance, S.videos, S.settings);
+    const ms = monthStats(st.id, monthOf(td), S.attendance, S.videos, S.settings); // "this month", whatever month Progress shows
     const strk = streak(st.id, b, S.attendance);
     const nb = nextBadge(ms.videos, S.settings);
     const batchCall = b && S.meetings.find(m => isLive(m) && m.kind === 'batch' && m.batch_id === b.id);
@@ -297,8 +331,12 @@ const views = {
     const hour = Number(new Date().toLocaleString('en-GB', { timeZone: CONFIG.timeZone, hour: '2-digit', hourCycle: 'h23' }));
     const greet = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
 
+    const meet = b?.mode === 'online' ? webUrl(b.meet_url) : '';
+
     let classCard;
     if (!b) classCard = `<div class="card"><p class="muted">${t('today.noBatch', { name: esc(st.name) })}</p></div>`;
+    // A paused child or a stopped batch has no class to check in to (the database refuses it too).
+    else if (st.status === 'paused' || b.active === false) classCard = `<div class="card"><p class="muted">${st.status === 'paused' ? t('today.paused', { name: esc(st.name) }) : t('today.batchOff', { batch: esc(b.name) })}</p></div>`;
     else if (state === 'open' && isHomeDay(b, td)) classCard = `
       <div class="card class-card live">
         <div class="row spread"><span class="pill solid">${t('today.homePill')}</span><span class="muted small">${t('today.noLive')}</span></div>
@@ -311,7 +349,7 @@ const views = {
         <div class="row spread"><span class="pill solid">${t('today.classOn')}</span><span class="muted small">${fmtTime(b.start_time)} · ${t('minutes', { n: b.duration_min })}</span></div>
         <h2 class="serif mid">${esc(b.name)}</h2>
         ${done ? `<div class="checked">${t('today.checkedIn', { name: esc(st.name) })}</div>` : `<button class="checkin" data-act="checkin">${t('today.imHere')}</button>`}
-        ${batchCall ? `<button class="ghost wide" data-act="join-call" data-meeting="${batchCall.id}">${t('today.join')}</button>` : b.mode === 'online' && b.meet_url ? `<a class="btn ghost wide" href="${esc(b.meet_url)}" target="_blank" rel="noopener">${t('today.join')}</a>` : b.location ? `<div class="muted small">${t('today.at', { place: esc(b.location) })}</div>` : ''}
+        ${batchCall ? `<button class="ghost wide" data-act="join-call" data-meeting="${batchCall.id}">${t('today.join')}</button>` : meet ? `<a class="btn ghost wide" href="${esc(meet)}" target="_blank" rel="noopener">${t('today.join')}</a>` : b.location ? `<div class="muted small">${t('today.at', { place: esc(b.location) })}</div>` : ''}
       </div>`;
     else {
       const nd = nextClassDate(b);
@@ -341,7 +379,7 @@ const views = {
         <div class="grow" style="text-align:left">
           <div><b>${ms.badge ? t('today.badgeMonth', { badge: badgeName(ms.badge) }) : t('today.noBadge')}</b></div>
           <div class="muted small">${nb ? t(nb.left === 1 ? 'today.more1' : 'today.moreN', { n: nb.left, badge: badgeName(nb) }) : t('today.top')}</div>
-        </div><span class="muted">›</span>
+        </div><span class="muted" aria-hidden="true">›</span>
       </button>
       ${lastFb ? `<div class="card"><div class="row spread"><span class="muted small">${t('today.feedback', { date: fmtDate(lastFb.reviewed_at) })}</span>${starsHtml(lastFb.stars)}</div>
         <p class="quote serif">“${esc(lastFb.feedback || t('today.wellDone'))}”</p><div class="small faint">${esc(lastFb.note || '')}</div></div>` : ''}
@@ -432,7 +470,7 @@ const views = {
           <div class="avatar">${esc(initials(st.name))}</div>
           <div class="grow"><b>${esc(st.name)}</b>${st.age ? `<span class="muted"> · ${t('me.age', { n: st.age })}</span>` : ''}
             <div class="muted small">${b ? `${esc(b.name)} · ${fmtDays(b.days)} · ${fmtTime(b.start_time)}` : t('me.noBatch')}</div></div>
-          ${fee ? `<span class="pill ${PILL[feeState(fee)]}">${feeState(fee) === 'paid' ? t('fee.paid') : feeState(fee) === 'waived' ? feeLabel(fee) : t('fee.dueAmount', { amount: money(fee.amount) })}</span>` : ''}
+          ${fee ? `<span class="pill ${PILL[feeState(fee)]}">${['due', 'overdue'].includes(feeState(fee)) ? t('fee.dueAmount', { amount: money(fee.amount) }) : feeLabel(fee)}</span>` : ''}
         </div>`;
       }).join('')}
       <h3 class="section" id="fees">${t('me.fees')}</h3>
@@ -450,7 +488,7 @@ const views = {
       ${remindersSupported() ? `<h3 class="section">${t('me.reminders')}</h3>
       <div class="card"><label class="tick"><input type="checkbox" data-remind ${remindersOn() ? 'checked' : ''}> <span>${t('me.remind', { n: S.settings.checkin_open_min ?? 30 })}</span></label></div>` : ''}
       <div class="stack" style="margin-top:20px">
-        <a class="btn ghost wide" href="${esc('https://wa.me/?text=' + encodeURIComponent(t('me.inviteText', { program: CONFIG.programName, brand: CONFIG.brandName, url: new URL('../enroll/?src=friend', location.href).href })))}" target="_blank" rel="noopener">${t('me.invite')}</a>
+        <a class="btn ghost wide" href="${esc('https://wa.me/?text=' + encodeURIComponent(t(S.students.every(st => Number(st.age) >= 18) ? 'me.inviteTextSelf' : 'me.inviteText', { program: CONFIG.programName, brand: CONFIG.brandName, url: new URL('../enroll/?src=friend', location.href).href })))}" target="_blank" rel="noopener">${t('me.invite')}</a>
         ${wa ? `<a class="btn ghost wide" href="${esc(wa)}" target="_blank" rel="noopener">${t('me.message')}</a>` : ''}
         <button class="ghost wide" data-act="signout">${t('signOut')}</button>
         <div class="lang-row">${langSwitch('ghost wide')}</div>
@@ -526,15 +564,26 @@ function bind() {
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612201703');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612210049');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
       return;
     }
-    if (act === 'ring-fix') { openRingSettings(); S.ringOff = false; return; }
+    if (act === 'ring-fix') return openRingSettings(); // checkRing() looks again when the parent comes back
     if (act === 'join-call') return joinCall(tg.closest('[data-meeting]').dataset.meeting);
-    if (act === 'refresh') { await loadData(); render(); }
+    if (act === 'refresh') {
+      const btn = tg.closest('button');
+      btn.disabled = true;
+      try {
+        await loadData();
+        render();
+        if (!S.students.length) toast(t('wait.notYet'));
+      } catch (err) {
+        btn.disabled = false;
+        if (signedOut(err)) signInAgain(err); else toast(err.message);
+      }
+    }
   });
   // Back in the app (phone unlocked, tab shown): fetch new feedback and re-check the class state.
   let lastLoad = Date.now();
@@ -550,11 +599,12 @@ function bind() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCalls(); checkRing(); } });
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
-    if (document.hidden || $('.modal-back') || $('.rec') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
+    // In a video call: no reload, its pictures need the mobile data more.
+    if (document.hidden || $('.modal-back') || $('.rec') || $('.call') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
     lastLoad = Date.now();
-    try { await loadData(); render(); } catch { /* offline: keep what is shown */ }
+    try { await loadData(); render(); } catch (err) { if (signedOut(err)) signInAgain(); /* else offline: keep what is shown */ }
   });
-  setInterval(() => { if (!document.hidden && !$('.modal-back') && S.tab === 'today') render(); }, 60000);
+  setInterval(() => { if (!document.hidden && !$('.modal-back') && !$('.call') && S.tab === 'today') render(); }, 60000);
   root.addEventListener('click', e => { if (e.target.closest('label.btn')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
   // Android app: the back button closes a sheet, then goes to Today, then puts
   // the app in the background (not closed), so opening it again is instant.
@@ -572,9 +622,11 @@ function bind() {
   root.addEventListener('change', async e => {
     if (e.target.matches('[data-remind]')) { setReminders(e.target.checked); setPushRemind(s, e.target.checked); remind(); toast(t(e.target.checked ? 'toast.remindOn' : 'toast.remindOff')); return; }
     if (e.target.matches('[data-media]')) {
-      const on = e.target.checked;
+      const box = e.target, on = box.checked;
+      box.disabled = true; // a second tap waits until this one is saved
       try { S.session.profile = { ...S.session.profile, ...(await s.update('profiles', S.session.user.id, { media_ok: on })) }; toast(t(on ? 'toast.mediaOn' : 'toast.mediaOff')); }
-      catch (err) { e.target.checked = !on; toast(t('toast.saveFail', { err: err.message })); }
+      catch (err) { box.checked = !on; toast(t('toast.saveFail', { err: err.message })); }
+      box.disabled = false;
       return;
     }
     if (e.target.matches('[data-pick]')) {
@@ -587,7 +639,9 @@ function bind() {
 async function checkIn(btn) {
   const st = child();
   const b = batchOf(st);
-  if (classState(b) !== 'open') return toast(t('today.opens', { n: checkinOpenMin() }));
+  const state = classState(b);
+  // The screen can be a minute old: say what is true now, and show it.
+  if (state !== 'open') { render(); return toast(state === 'before' ? t('today.opens', { n: checkinOpenMin() }) : t('toast.checkClosed', { name: st.name })); }
   btn.disabled = true;
   try {
     const row = await s.insert('attendance', {
@@ -596,10 +650,14 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612201703')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612210049')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
-    toast(/duplicate|unique/i.test(err.message) ? t('toast.already') : t('toast.checkFail', { err: err.message }));
+    if (/duplicate|unique/i.test(err.message)) toast(t('toast.already'));
+    // The database keeps its own clock: the class just ended, or the coach changed the batch.
+    else if (/row-level security/i.test(err.message)) toast(t('toast.checkClosed', { name: st.name }));
+    else if (signedOut(err)) signInAgain(err);
+    else toast(t('toast.checkFail', { err: err.message }));
   }
 }
 
@@ -617,31 +675,36 @@ async function sendVideo(file) {
       <div><label for="v-note">${t('send.what', { name: esc(st.name) })}</label><input id="v-note" name="note" maxlength="140" placeholder="${t('send.placeholder')}"></div>
       <div class="row"><button type="button" class="ghost grow" data-close>${t('cancel')}</button><button type="submit" class="grow">${t('send')}</button></div>
     </form>`, { onClose: () => URL.revokeObjectURL(url) });
+  let sentPath = ''; // the file is already in storage: "Send" again only saves the row, without a second upload
   m.el.querySelector('#vform').onsubmit = async e => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
     btn.disabled = true; btn.textContent = t('send.preparing');
     try {
-      // Large gallery videos are made smaller first (about 7 MB a minute), so uploads are quick on mobile data.
-      file = await shrink(file, p => { btn.textContent = t('send.preparingPct', { n: Math.round(p * 100) }); });
-      if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(t('send.tooBig', { n: Math.round(file.size / 1048576) }));
-      const mb = (file.size / 1048576).toFixed(1);
-      btn.textContent = t('send.sending', { mb });
-      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-      const path = `${st.id}/${today()}-${uid()}.${ext}`;
-      await s.upload(file, path, p => { btn.textContent = p < 1 ? t('send.sendingPct', { mb, n: Math.round(p * 100) }) : t('send.saving'); });
+      if (!sentPath) {
+        // Large gallery videos are made smaller first (about 7 MB a minute), so uploads are quick on mobile data.
+        file = await shrink(file, p => { btn.textContent = t('send.preparingPct', { n: Math.round(p * 100) }); });
+        if (file.size > CONFIG.maxVideoMB * 1048576) throw new Error(t('send.tooBig', { n: Math.round(file.size / 1048576) }));
+        const mb = (file.size / 1048576).toFixed(1);
+        btn.textContent = t('send.sending', { mb });
+        const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+        const path = `${st.id}/${today()}-${uid()}.${ext}`;
+        await s.upload(file, path, p => { btn.textContent = p < 1 ? t('send.sendingPct', { mb, n: Math.round(p * 100) }) : t('send.saving'); });
+        sentPath = path;
+      }
+      btn.textContent = t('send.saving');
       const before = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
-      const row = await s.insert('videos', { student_id: st.id, storage_path: path, size_bytes: file.size, note: formData(e.target).note, status: 'submitted' });
+      const row = await s.insert('videos', { student_id: st.id, storage_path: sentPath, size_bytes: file.size, note: formData(e.target).note, status: 'submitted' });
       S.videos.push(row);
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612201703');
+      const { celebrate } = await import('../lib/dancer.js?v=202612210049');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
       btn.disabled = false; btn.textContent = t('send');
-      toast(t('toast.sendFail', { err: err.message }));
+      toast(t('toast.sendFail', { err: signedOut(err) ? t('err.signInAgain') : err.message }));
     }
   };
 }
@@ -655,23 +718,41 @@ function learnList(st) {
       ${l.storage_path ? `<button class="play" data-lesson="${l.id}" aria-label="${t('practice.play')}">${iconPlay()}</button>`
         : `<a class="play" href="${esc(l.link)}" target="_blank" rel="noopener" aria-label="${t('learn.open')}">${iconPlay()}</a>`}
       <div class="grow"><b>${esc(l.title)}</b>
-        <div class="muted small">${fmtDate(l.created_at, { day: 'numeric', month: 'short' })}${l.link ? ' · ' + esc(new URL(l.link).host.replace(/^www\./, '').replace(/^m\./, '')) : ''}</div>
+        <div class="muted small">${fmtDate(l.created_at, { day: 'numeric', month: 'short' })}${hostOf(l.link) ? ' · ' + esc(hostOf(l.link)) : ''}</div>
         ${l.note ? `<div class="small" style="margin-top:4px">${esc(l.note)}</div>` : ''}</div>
     </div>`).join('')}`;
 }
 
+// "youtube.com" for a lesson link; '' when there is none or it does not parse.
+function hostOf(link) {
+  try { return link ? new URL(link).host.replace(/^www\./, '').replace(/^m\./, '') : ''; } catch { return ''; }
+}
+
+// The link to a clip, '' when its file is gone, or null when the phone is offline.
+// One at a time: a double tap while the link loads must not open two players.
+let clipBusy = false;
+async function clipUrl(path, bucket) {
+  if (clipBusy) return undefined;
+  clipBusy = true;
+  try { return await s.mediaUrl(path, bucket); } catch (err) { return err.message === t('err.offline') ? null : ''; } finally { clipBusy = false; }
+}
+
 async function playLesson(id) {
-  const l = S.lessons.find(x => x.id === id);
-  const url = await s.mediaUrl(l.storage_path, 'lessons').catch(() => '');
+  const l = S.lessons?.find(x => x.id === id);
+  const url = l && await clipUrl(l.storage_path, 'lessons');
+  if (url === undefined) return;
+  if (url === null) return toast(t('err.offline'));
   modal(`<h2>${esc(l.title)}</h2>
-    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : `<div class="empty">${t('play.cleared')}</div>`}
+    ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : `<div class="empty">${t('learn.gone')}</div>`}
     ${l.note ? `<p class="muted" style="margin-top:10px">${esc(l.note)}</p>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
 }
 
 async function playVideo(id) {
   const v = S.videos.find(x => x.id === id);
-  const url = await s.mediaUrl(v.storage_path);
+  const url = v && await clipUrl(v.storage_path);
+  if (url === undefined) return;
+  if (url === null) return toast(t('err.offline'));
   modal(`
     <h2>${fmtWhen(v.created_at)}</h2>
     ${url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>`
@@ -680,7 +761,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612201703').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612210049').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 // Google Play: a parent can delete their account from inside the app.
@@ -688,24 +769,27 @@ function deleteAccountFlow() {
   const m = modal(`<form class="stack" id="del-form">
       <h2>${t('del.title')}</h2>
       <p class="muted">${t('del.body')}</p>
-      <div><label>${t('del.confirm')}</label><input name="word" autocomplete="off" autocapitalize="characters"></div>
+      <div><label for="del-word">${t('del.confirm')}</label><input id="del-word" name="word" autocomplete="off" autocapitalize="characters"></div>
       <div class="row"><button type="button" class="ghost grow" data-close>${t('cancel')}</button><button type="submit" class="grow danger" disabled>${t('del.go')}</button></div>
     </form>`);
   const f = m.el.querySelector('#del-form');
   const go = f.querySelector('[type=submit]');
-  f.word.addEventListener('input', () => { go.disabled = f.word.value.trim().toUpperCase() !== 'DELETE'; });
+  let busy = false; // typing while it deletes must not turn the button back on
+  f.word.addEventListener('input', () => { go.disabled = busy || f.word.value.trim().toUpperCase() !== 'DELETE'; });
   f.onsubmit = async e => {
     e.preventDefault();
-    go.disabled = true;
+    if (busy || go.disabled) return;
+    busy = go.disabled = true;
     try {
-      await stopPush(s).catch(() => {});
       await s.deleteAccount();
+      await stopPush(s).catch(() => {}); // after, so a failed delete keeps the calls ringing (the server dropped the tokens)
       localStorage.removeItem('dawnce-child');
       m.close();
+      S.closed = true;
       root.onclick = null;
       root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center"><h2>${t('del.done')}</h2><button data-act="again">${t('auth.signIn')}</button></div></div>`;
       root.querySelector('[data-act=again]').onclick = () => location.reload();
-    } catch (err) { go.disabled = false; toast(err.message); }
+    } catch (err) { busy = go.disabled = false; toast(err.message); }
   };
 }
 
@@ -718,13 +802,21 @@ async function signOut() {
 
 // ---------- bits ----------
 
+// The class link the coach typed, safe to open: "meet.google.com/abc" gets https://,
+// and anything that is not a web address is dropped.
+function webUrl(u) {
+  u = String(u || '').trim();
+  if (/^https?:\/\//i.test(u)) return u;
+  return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(u) ? 'https://' + u : '';
+}
+
 function untilText(min) {
   const h = Math.floor(min / 60), m = min % 60;
   return h ? t('hoursMinutes', { h, m }) : t('minutes', { n: m });
 }
 function starsHtml(n) {
   n = Number(n || 0);
-  return `<span class="stars" aria-label="${t('stars', { n })}">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>`;
+  return `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>`;
 }
 const badgeName = badge => t('badge.' + badge.key);
 function badgeMedal(badge, size) {
@@ -735,8 +827,8 @@ function badgeMedal(badge, size) {
     <circle cx="24" cy="24" r="15" fill="${badge ? c : 'none'}" stroke="${c}" stroke-width="1.5"/>
     <path d="M20 16v16h10" fill="none" stroke="${badge ? '#000' : c}" stroke-width="3"/></svg>`;
 }
-function iconSun() { return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'; }
-function iconCam() { return '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>'; }
-function iconStar() { return '<svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>'; }
-function iconUser() { return '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>'; }
-function iconPlay() { return '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></svg>'; }
+function iconSun() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'; }
+function iconCam() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>'; }
+function iconStar() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>'; }
+function iconUser() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>'; }
+function iconPlay() { return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></svg>'; }
