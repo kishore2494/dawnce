@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201613';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201613';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201613';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201613';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201613';
-import { CONFIG } from '../config.js?v=202612201613';
+import { store, isDemo } from '../lib/store.js?v=202612201622';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201622';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201622';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201622';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612201622';
+import { CONFIG } from '../config.js?v=202612201622';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201613';
+} from '../lib/util.js?v=202612201622';
 
 const root = $('#root');
 const D = {}; // all data
@@ -386,13 +386,13 @@ const pages = {
           <div class="muted">${esc(b.level || '')}</div>
           <div><b>${fmtDays(b.days)}</b><div class="muted">${fmtTime(b.start_time)} · ${b.duration_min} min · ${b.mode === 'online' ? 'Online' : esc(b.location || 'In studio')}</div>
             ${b.home_days?.length ? `<div class="small muted">Home workout: ${b.home_days.map(d => DAY_NAMES[d]).join(', ')}</div>` : ''}</div>
-          <div class="row spread"><span>${n} student${n === 1 ? '' : 's'}</span><button class="ghost small" data-edit-batch="${b.id}">Edit</button></div>
+          <div class="row spread"><span>${b.capacity ? `${n} of ${b.capacity} seats${n >= b.capacity ? ' · <span class="pill warn small">Full</span>' : ''}` : `${n} student${n === 1 ? '' : 's'}`}</span><button class="ghost small" data-edit-batch="${b.id}">Edit</button></div>
         </div>`;
       }).join('') || '<div class="card empty">No batches yet.</div>'}</div>`;
   },
 
   leads() {
-    const STAT = [['new', 'New'], ['called', 'Called'], ['trial', 'Trial class'], ['joined', 'Joined'], ['lost', 'Not now']];
+    const STAT = [['new', 'New'], ['called', 'Called'], ['trial', 'Trial booked'], ['attended', 'Trial attended'], ['joined', 'Joined'], ['lost', 'Not now']];
     const list = D.leads.filter(l => UI.leadFilter === 'all' || (UI.leadFilter === 'open' ? !['joined', 'lost'].includes(l.status) : l.status === UI.leadFilter));
     // Same WhatsApp number as another lead or a parent account: flag it, so one family is not called twice.
     const key = p => String(p || '').replace(/\D/g, '').slice(-10);
@@ -410,12 +410,13 @@ const pages = {
         <div class="tools">
           <select data-ui="leadFilter">${[['open', 'Open'], ...STAT, ['all', 'All']].map(([v, l]) => `<option value="${v}" ${v === UI.leadFilter ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <button class="small" data-act="add-lead">+ Add lead</button></div></div>
+      ${leadFunnel()}
       <div class="table-wrap"><table class="t leads-t">
         <thead><tr><th>Parent</th><th>Child</th><th>Batch wanted</th><th>Source</th><th>Status</th><th>Notes</th><th></th></tr></thead>
         <tbody>${list.map(l => `<tr data-lead="${l.id}">
           <td><b>${esc(l.name)}</b> ${dupNote(l)}<div class="small">${l.phone ? `<a class="muted" href="${esc(waLink(l.phone, `Hi ${firstName(l.name)}, this is Coach Tamizh from ${CONFIG.programName}. Thanks for your interest!`))}" target="_blank" rel="noopener">WhatsApp ${esc(l.phone)}</a> · <a class="muted" href="tel:${esc(l.phone)}">Call</a>` : esc(l.email || '')}</div>
             <div class="small faint">${fmtWhen(l.created_at)}</div></td>
-          <td>${esc(l.child_name || '')}${l.child_age ? `<div class="small muted">${l.child_age} yrs</div>` : ''}${l.age_group ? `<div class="small muted">${esc(l.age_group)}</div>` : ''}</td>
+          <td>${l.for_self ? '<span class="pill info small">Adult, for themself</span>' : esc(l.child_name || '')}${l.child_age ? `<div class="small muted">${l.child_age} yrs</div>` : ''}${l.age_group ? `<div class="small muted">${esc(l.age_group)}</div>` : ''}</td>
           <td>${esc(batchById(l.preferred_batch)?.name || l.preferred_batch || '')}</td>
           <td>${esc(l.source || '')}${l.message ? `<div class="small muted">“${esc(l.message)}”</div>` : ''}</td>
           <td><select data-lead-status>${STAT.map(([v, t]) => `<option value="${v}" ${l.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
@@ -559,6 +560,29 @@ const pages = {
 
 // Settings page: how full the video storage is (free plan: 1 GB; Pro: 100 GB).
 // Settings page: which Razorpay keys are saved (never their values).
+// How leads move on, in a period: asked -> called -> trial booked -> attended -> joined,
+// by source, and how many students who joined 3+ months ago still dance.
+const LEAD_RANK = { new: 0, called: 1, trial: 2, attended: 3, joined: 4 };
+function leadFunnel() {
+  const days = Number(UI.funnelDays || 90);
+  const since = days ? addDays(today(), -days) : '';
+  const ls = D.leads.filter(l => !since || String(l.created_at).slice(0, 10) >= since);
+  const reached = r => ls.filter(l => (LEAD_RANK[l.status] ?? -1) >= r).length;
+  const steps = [['Asked', ls.length], ['Called', reached(1)], ['Trial booked', reached(2)], ['Trial attended', reached(3)], ['Joined', reached(4)]];
+  const pct = n => ls.length ? Math.round((n / ls.length) * 100) + '%' : '';
+  const src = {};
+  for (const l of ls) { const k = l.source || 'Not known'; (src[k] ||= [0, 0]); src[k][0]++; if (l.status === 'joined') src[k][1]++; }
+  const old = D.students.filter(st => st.joined_on && st.joined_on <= addDays(today(), -90));
+  const stay = old.filter(st => st.status === 'active').length;
+  return `<div class="card funnel" style="margin-bottom:16px">
+    <div class="row spread"><h3>How leads move on</h3>
+      <select data-ui="funnelDays">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months'], ['0', 'All time']].map(([v, t]) => `<option value="${v}" ${String(days) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="kpis" style="margin-top:10px">${steps.map(([t, n], i) => `<div class="kpi"><span>${t}</span><b>${n}</b><span>${i ? pct(n) : 'trial requests'}</span></div>`).join('')}</div>
+    <div class="small muted" style="margin-top:8px">${Object.entries(src).sort((a, b) => b[1][0] - a[1][0]).map(([k, [n, j]]) => `${esc(k)}: ${n} asked, ${j} joined`).join(' · ') || 'No leads in this period.'}</div>
+    <div class="small muted">Still dancing 3 months after joining: <b>${old.length ? `${stay} of ${old.length} (${Math.round((stay / old.length) * 100)}%)` : 'nobody has been here 3 months yet'}</b>. "Not now" leads count only as asked.</div>
+  </div>`;
+}
+
 async function showNotify() {
   const el = $('#notify-status');
   if (!el) return;
@@ -626,7 +650,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201613');
+  const { openCall } = await import('../lib/call.js?v=202612201622');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -900,7 +924,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201613')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201622')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -964,7 +988,7 @@ async function onClick(e) {
   if (conv) {
     const l = D.leads.find(x => x.id === conv);
     const p = parents().find(pp => (l.email && pp.email === l.email.toLowerCase()) || (l.phone && pp.phone && pp.phone.replace(/\D/g, '').endsWith(l.phone.replace(/\D/g, '').slice(-10))));
-    return studentForm({ name: l.child_name || '', age: l.child_age, batch_id: batchById(l.preferred_batch) ? l.preferred_batch : '', parent_id: p?.id || '' }, l);
+    return studentForm({ name: (l.for_self ? l.name : l.child_name) || '', age: l.child_age, batch_id: batchById(l.preferred_batch) ? l.preferred_batch : '', parent_id: p?.id || '' }, l);
   }
   if (act === 'add-batch') return batchForm();
   const eb = d('data-edit-batch');
@@ -1126,8 +1150,10 @@ function batchForm(b = {}) {
       <div class="grid2"><div><label>Where</label><select name="mode"><option value="online" ${b.mode !== 'offline' ? 'selected' : ''}>Online</option><option value="offline" ${b.mode === 'offline' ? 'selected' : ''}>In studio</option></select></div>
         <div><label>Studio address (in studio)</label><input name="location" value="${esc(b.location || '')}"></div></div>
       <div><label>Class link (Google Meet or Zoom)</label><input name="meet_url" type="url" value="${esc(b.meet_url || '')}" placeholder="https://meet.google.com/…"></div>
-      <div><label>Monthly fee for this batch (₹)</label><input name="fee" type="number" min="0" data-num value="${esc(b.fee ?? '')}" placeholder="Default: ${esc(money(D.settings.fee_monthly || 0))}">
-        <div class="small faint">Leave empty to use the default fee from Settings.</div></div>
+      <div class="grid2"><div><label>Monthly fee for this batch (₹)</label><input name="fee" type="number" min="0" data-num value="${esc(b.fee ?? '')}" placeholder="Default: ${esc(money(D.settings.fee_monthly || 0))}">
+        <div class="small faint">Empty: the default fee from Settings.</div></div>
+        <div><label>Seats (most students)</label><input name="capacity" type="number" min="1" max="500" data-num value="${esc(b.capacity ?? '')}" placeholder="No limit">
+        <div class="small faint">The trial form shows "3 seats left" when 5 or fewer are left.</div></div></div>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="active" style="width:auto;min-height:0" ${b.active === false ? '' : 'checked'}> Batch is running</label>
       <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
