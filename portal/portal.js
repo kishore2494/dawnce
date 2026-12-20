@@ -1,13 +1,13 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612201543';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201543';
-import { DEMO_COACH } from '../lib/demo.js?v=202612201543';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201543';
-import { CONFIG } from '../config.js?v=202612201543';
+import { store, isDemo } from '../lib/store.js?v=202612201550';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612201550';
+import { DEMO_COACH } from '../lib/demo.js?v=202612201550';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612201550';
+import { CONFIG } from '../config.js?v=202612201550';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES,
-} from '../lib/util.js?v=202612201543';
+} from '../lib/util.js?v=202612201550';
 
 const root = $('#root');
 const D = {}; // all data
@@ -39,6 +39,7 @@ async function init() {
   await loadAll();
   window.addEventListener('hashchange', () => { render(); if (page() === 'calls') refreshCalls(); else refreshPage(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPage(); });
+  window.addEventListener('focus', () => refreshPage()); // back from another window
   s.onMeetings(() => refreshCalls());
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
@@ -590,7 +591,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612201543');
+  const { openCall } = await import('../lib/call.js?v=202612201550');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -848,7 +849,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612201543')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612201550')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
