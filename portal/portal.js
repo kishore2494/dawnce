@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612211131';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612211131';
-import { DEMO_COACH } from '../lib/demo.js?v=202612211131';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612211131';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612211131';
-import { CONFIG } from '../config.js?v=202612211131';
+import { store, isDemo } from '../lib/store.js?v=202612211920';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612211920';
+import { DEMO_COACH } from '../lib/demo.js?v=202612211920';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612211920';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612211920';
+import { CONFIG } from '../config.js?v=202612211920';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone,
-} from '../lib/util.js?v=202612211131';
+} from '../lib/util.js?v=202612211920';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -238,7 +238,7 @@ function render() {
     ${demoBar(async () => { await s.reset(); location.reload(); })}
     <div class="shell" id="shell">
       <aside class="side">
-        <div class="brand"><img src="../assets/browser-icon.svg" alt=""><div><b>${esc(CONFIG.programName)}</b><small>Coach portal</small></div></div>
+        <div class="brand">${SUN}<div><b>${esc(CONFIG.programName)}</b><small>Coach portal</small></div></div>
         ${myPages().map(([k, label]) => `<a class="nav ${p === k ? 'on' : ''}" href="#${k}">${label}${badge[k] ? `<span class="count${k === 'calls' ? ' live' : ''}"${k === 'calls' ? ' title="Live now"' : ''}>${badge[k]}</span>` : ''}</a>`).join('')}
         <div class="foot"><div>${esc(D.session.profile.full_name || D.session.user.email)}<small class="muted" style="display:block">${ROLE_NAME[D.role] || ''}</small></div>
           <button class="link" data-act="signout" style="padding-left:0">Sign out</button> · <a href="../app/" class="muted">Parent app</a>${!can('settings') && !isDemo && webPushSupported() ? ' · <button class="link" data-act="notify-panel" style="padding-left:0">Notifications</button>' : ''}</div>
@@ -417,10 +417,10 @@ const pages = {
           <button class="ghost small" data-act="all-present">Mark all present</button></div>
         <div class="checklist" style="margin-top:8px">${kids.map(st => attRow(st, b, UI.attDate, got)).join('') || '<div class="muted">No active students in this batch.</div>'}</div>
       </div>
-      <div class="page-head" style="margin-top:28px"><h2 class="serif" style="font-size:30px">Register</h2>
+      <div class="page-head" style="margin-top:28px"><h2 class="serif" style="font-size:28px">Register</h2>
         <div class="tools"><input type="month" data-ui="regMonth" value="${UI.regMonth}" max="${monthOf(t)}"><button class="ghost small" data-act="att-csv">Download CSV</button></div></div>
       <div class="table-wrap"><table class="register"><thead>${head}</thead><tbody>${body || `<tr><td class="name muted">No students</td></tr>`}</tbody></table></div>
-      <p class="small faint">Tap a box to mark or unmark. Grey columns are days without this batch's class.</p>`}`;
+      <p class="small faint">Tap a box to mark or unmark. Striped columns are days without this batch's class.</p>`}`;
   },
 
   calls() {
@@ -468,7 +468,7 @@ const pages = {
           <div class="row spread"><div class="who"><div class="avatar">${esc(initials(st?.name))}</div><div><b>${esc(st?.name || 'Unknown')}</b><small>${fmtWhen(v.created_at)} · ${esc(batchById(st?.batch_id)?.name || '')}</small></div></div>
             <span class="pill ${v.status === 'reviewed' ? 'ok' : 'warn'}">${v.status === 'reviewed' ? 'Reviewed' : 'New'}</span></div>
           ${v.note ? `<div class="muted small">“${esc(v.note)}”</div>` : ''}
-          ${D.profiles.find(p => p.id === st?.parent_id)?.media_ok ? '<div class="small" style="color:var(--ok)">Parent allows sharing this clip in posts</div>' : '<div class="small faint">Private: not for posts</div>'}
+          ${D.profiles.find(p => p.id === st?.parent_id)?.media_ok ? '<div class="small"><b>Parent allows sharing this clip in posts</b></div>' : '<div class="small faint">Private: not for posts</div>'}
           <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : isDemo ? `<button class="small" data-sample="${v.id}">▶ Play sample</button>` : '<span class="small">File cleared after review</span>'}</div>
           <div class="starpick">${[1, 2, 3].map(n => `<button data-star="${n}" class="${(v.stars || 0) >= n ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
           <textarea placeholder="Feedback for ${esc(firstName(st?.name))}" data-fb>${esc(v.feedback || '')}</textarea>
@@ -782,7 +782,7 @@ function lessonForm(l = {}) {
       <div class="small muted center">or</div>
       <div><label>Link (YouTube, Instagram, Google Drive)</label><input name="link" type="url" placeholder="https://youtu.be/…"></div>`}
       <div class="bar" hidden><i style="width:0"></i></div>
-      <div class="err small" style="color:var(--bad)"></div>
+      <div class="err small"></div>
       <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
   const form = m.el.querySelector('#lf');
@@ -927,7 +927,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612211131');
+  const { openCall } = await import('../lib/call.js?v=202612211920');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -1263,7 +1263,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612211131')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612211920')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');

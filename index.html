@@ -3,25 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#FFEBCF">
   <title>Dawnce</title>
   <link rel="icon" href="assets/browser-icon.svg">
-  <link rel="stylesheet" href="styles/base.css?v=202612211131">
+  <link rel="stylesheet" href="styles/base.css?v=202612211920">
   <style>
-    .home { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    .home { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
     .home .box { width: min(420px, 100%); text-align: center; }
-    .home img { width: 180px; margin-bottom: 10px; }
-    .home h1 { font-family: var(--serif); font-weight: 400; font-size: 56px; margin-bottom: 26px; }
+    .home .logo { height: 120px; width: auto; margin-bottom: 26px; }
+    .home .sun { width: 80px; margin: 0 auto; }
+    .home h1 { font-size: 60px; font-stretch: 112%; margin-top: -2px; }
+    .home .by { font-weight: 700; margin: 6px 0 28px; }
     .home .btn { width: 100%; margin-top: 10px; }
   </style>
 </head>
 <body>
   <div class="home"><div class="box">
-    <img src="assets/lt-website-header-white.svg" alt="Locker Tamizh">
-    <h1>Dawnce</h1>
+    <img class="logo" src="assets/logo-on-light.svg" alt="Locker Tamizh">
+    <svg class="sun" viewBox="0 0 100 70" aria-hidden="true"><path d="M27 62Q28 37 50 36Q73 36 74 61M8 63Q50 57 93 62M50 6L50 22M19 18L29 31M82 17L71 31M4 41L17 46M97 40L84 46" fill="none" stroke="#E62B17" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h1 class="headline">Dawnce</h1>
+    <p class="by">Dawnce by Locker Tamizh. The 6 AM class.</p>
     <a class="btn" href="app/">Parents and students</a>
     <a class="btn ghost" href="portal/">Coach portal</a>
-    <a class="btn ghost" href="enroll/">Book a free trial</a>
+    <a class="btn ghost" href="enroll/">Book a trial class</a>
   </div></div>
 </body>
 </html>

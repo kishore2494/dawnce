@@ -1,19 +1,19 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612211131';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612211131';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612211131';
-import { CONFIG } from '../config.js?v=202612211131';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612211131';
+import { store, isDemo } from '../lib/store.js?v=202612211920';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612211920';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612211920';
+import { CONFIG } from '../config.js?v=202612211920';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612211920';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612211131';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612211131';
+} from '../lib/util.js?v=202612211920';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612211920';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612211131';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612211131';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612211131';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612211920';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612211920';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612211920';
 
 useLang();
 const root = $('#root');
@@ -248,7 +248,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612211131').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612211920').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -266,7 +266,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612211131');
+  const { openCall } = await import('../lib/call.js?v=202612211920');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -398,7 +398,7 @@ const views = {
         <p>${t('practice.intro')}</p>
         <div class="row">
           ${canRecord() ? `<button class="grow" data-act="record">${t('practice.record')}</button>`
-            : `<label class="btn grow" style="margin:0;color:#000">${t('practice.record')}<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>`}
+            : `<label class="btn grow" style="margin:0">${t('practice.record')}<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>`}
           <label class="btn ghost grow" style="margin:0">${t('practice.choose')}<input type="file" accept="video/*" class="hidden" data-pick></label>
         </div>
       </div>
@@ -564,7 +564,7 @@ function bind() {
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612211131');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612211920');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
@@ -650,7 +650,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612211131')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612211920')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     if (/duplicate|unique/i.test(err.message)) toast(t('toast.already'));
@@ -699,7 +699,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612211131');
+      const { celebrate } = await import('../lib/dancer.js?v=202612211920');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -761,7 +761,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612211131').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612211920').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 // Google Play: a parent can delete their account from inside the app.
@@ -820,12 +820,13 @@ function starsHtml(n) {
 }
 const badgeName = badge => t('badge.' + badge.key);
 function badgeMedal(badge, size) {
-  const colors = { silver: '#c4c4c4', gold: '#f1c75b', platinum: '#d9e4ee' };
-  const c = badge ? colors[badge.key] : '#333';
+  // Brand colours only: silver = cream face, gold = ink face, platinum = the red dot. No badge yet = a faint ring.
+  const look = { silver: ['#151214', '#FFEBCF', '#151214'], gold: ['#151214', '#151214', '#FFEBCF'], platinum: ['#151214', '#E62B17', '#FFEBCF'] };
+  const [ring, face, mark] = badge ? look[badge.key] : ['rgba(21,18,20,.3)', 'none', 'rgba(21,18,20,.3)'];
   return `<svg class="medal" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">
-    <circle cx="24" cy="24" r="21" fill="none" stroke="${c}" stroke-width="3"/>
-    <circle cx="24" cy="24" r="15" fill="${badge ? c : 'none'}" stroke="${c}" stroke-width="1.5"/>
-    <path d="M20 16v16h10" fill="none" stroke="${badge ? '#000' : c}" stroke-width="3"/></svg>`;
+    <circle cx="24" cy="24" r="21" fill="none" stroke="${ring}" stroke-width="3"/>
+    <circle cx="24" cy="24" r="15" fill="${face}" stroke="${ring}" stroke-width="1.5"/>
+    <path d="M20 16v16h10" fill="none" stroke="${mark}" stroke-width="3"/></svg>`;
 }
 function iconSun() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'; }
 function iconCam() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>'; }

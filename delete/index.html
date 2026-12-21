@@ -3,23 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#FFEBCF">
   <title>Delete your Dawnce account · Locker Tamizh</title>
   <meta name="description" content="Delete your Dawnce parent account and your children's practice videos.">
   <link rel="icon" href="../assets/browser-icon.svg">
-  <link rel="stylesheet" href="../styles/base.css?v=202612211131">
+  <link rel="stylesheet" href="../styles/base.css?v=202612211920">
   <style>
     .wrap { max-width: 560px; margin: 0 auto; padding: 32px 18px 60px; }
-    .wrap .logo { width: 160px; display: block; margin-bottom: 26px; }
-    .wrap h1 { font-family: var(--serif); font-weight: 400; font-size: 40px; line-height: 1.05; margin-bottom: 14px; }
-    .wrap ul { padding-left: 20px; display: grid; gap: 6px; color: var(--muted); }
+    .wrap .logo { height: 120px; width: auto; display: block; margin-bottom: 26px; }
+    .wrap > h1 { font-weight: 800; font-size: 40px; line-height: 1; text-transform: uppercase; font-stretch: 106%; letter-spacing: -.02em; margin-bottom: 14px; }
+    .wrap > h1::after { content: '.'; }
+    .wrap ul { padding-left: 20px; display: grid; gap: 6px; color: var(--text); }
     .wrap a { color: var(--text); }
     #box { margin-top: 26px; }
     /* The shared sign-in box, cut down to just email + password here. */
     #box .auth { min-height: 0; display: block; padding: 18px 0 0; border-top: 1px solid var(--line); }
     #box .auth-box { width: min(400px, 100%); margin: 0; }
     #box .auth .switch [data-act=up] { display: none; }
-    #box .auth-dancer, #box .auth-logo, #box .auth-lang, #box .auth h1, #box .demo-try, #box .demo-bar { display: none; }
+    #box .auth-dancer, #box .auth-logo, #box .auth-lang, #box .auth h1, #box .auth .sun, #box .auth-by, #box .demo-try, #box .demo-bar { display: none; }
     #box .auth .tag { text-align: left; margin-bottom: 16px; color: var(--text); font-weight: 600; font-size: 0; }
     #box .auth .tag::after { content: 'Sign in to the account you want to delete'; font-size: 16px; }
     #box .auth .switch { text-align: left; font-size: 0; }
@@ -29,7 +30,7 @@
 </head>
 <body>
   <div class="wrap">
-    <img class="logo" src="../assets/lt-website-header-white.svg" alt="Locker Tamizh">
+    <img class="logo" src="../assets/logo-on-light.svg" alt="Locker Tamizh">
     <h1>Delete your Dawnce account</h1>
     <p class="muted">You can delete your account inside the Dawnce app (Me tab, at the bottom: “Delete my account”) or here.</p>
     <p style="margin-top:14px"><b>What is deleted, straight away and for good</b></p>
