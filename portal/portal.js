@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612262101';
-import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262101';
-import { DEMO_COACH } from '../lib/demo.js?v=202612262101';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262101';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262101';
-import { CONFIG } from '../config.js?v=202612262101';
+import { store, isDemo } from '../lib/store.js?v=202612262119';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262119';
+import { DEMO_COACH } from '../lib/demo.js?v=202612262119';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262119';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262119';
+import { CONFIG } from '../config.js?v=202612262119';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone,
-} from '../lib/util.js?v=202612262101';
+} from '../lib/util.js?v=202612262119';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -334,6 +334,10 @@ function homeDancers() {
   return names.length ? `<div class="card"><h3>Danced at home today</h3><div>${names.map(esc).join(', ')}</div></div>` : '';
 }
 
+// The studio's TeraBox (its two folders were made for this). terabox.com does not open on some Indian
+// networks; 1024terabox.com is TeraBox's own second address.
+const teraBox = folder => (D.role === 'coach' ? `<a class="btn small ghost" href="https://www.1024terabox.com/main?category=all&path=${encodeURIComponent('/' + folder)}" target="_blank" rel="noopener">Open TeraBox</a>` : '');
+
 const pages = {
   dashboard() {
     const t = today();
@@ -461,8 +465,8 @@ const pages = {
     const past = D.meetings.filter(m => m.status === 'ended')
       .sort((a, b) => String(b.live_at || b.starts_at).localeCompare(String(a.live_at || a.starts_at))).slice(0, 20);
     return `
-      <div class="page-head"><div><h1>Video calls</h1><div class="muted">Families join from the Dawnce app. No Zoom or Meet needed.</div></div>
-        <div class="tools"><button class="small" data-act="new-call">+ New call</button></div></div>
+      <div class="page-head"><div><h1>Video calls</h1><div class="muted">Families join from the Dawnce app. No Zoom or Meet needed.${D.role === 'coach' ? ' A recorded class is saved on this computer: to keep it in TeraBox, open TeraBox and drag it in.' : ''}</div></div>
+        <div class="tools">${teraBox('Dawnce classes')}<button class="small" data-act="new-call">+ New call</button></div></div>
       <h3 class="section-h">Live now</h3>
       ${live.length ? `<div class="cards">${live.map(m => `<div class="card call-row stack">
         <div class="row spread"><span class="pill live-pill"><i></i>Live${m.live_at ? ` since ${hhmm(m.live_at)}` : ''}</span><span class="muted small">${callKind(m)}</span></div>
@@ -492,8 +496,8 @@ const pages = {
       .sort((a, b) => (UI.vidFilter === 'submitted' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
     const chips = ['Great energy!', 'Sharper locks', 'Watch the timing', 'Bend the knees more', 'Bigger points', 'Smile and enjoy it', 'Super progress!'];
     return `
-      <div class="page-head"><div><h1>Practice videos</h1>${window.showDirectoryPicker && D.role === 'coach' ? '<div class="muted">To keep the clips, save them to a folder on this computer. To keep them in TeraBox, drag that folder into TeraBox.</div>' : ''}</div>
-        <div class="tools">${window.showDirectoryPicker && D.role === 'coach' ? '<button class="small ghost" data-act="save-videos">Save all to a folder</button>' : ''}${[['submitted', 'To review'], ['reviewed', 'Reviewed'], ['all', 'All']].map(([k, l]) => `<button class="small ${UI.vidFilter === k ? '' : 'ghost'}" data-vf="${k}">${l}</button>`).join('')}</div></div>
+      <div class="page-head"><div><h1>Practice videos</h1>${window.showDirectoryPicker && D.role === 'coach' ? '<div class="muted">To keep the clips, save them to a folder on this computer. To keep them in TeraBox, open TeraBox and drag them in.</div>' : ''}</div>
+        <div class="tools">${teraBox('Dawnce practice videos')}${window.showDirectoryPicker && D.role === 'coach' ? '<button class="small ghost" data-act="save-videos">Save all to a folder</button>' : ''}${[['submitted', 'To review'], ['reviewed', 'Reviewed'], ['all', 'All']].map(([k, l]) => `<button class="small ${UI.vidFilter === k ? '' : 'ghost'}" data-vf="${k}">${l}</button>`).join('')}</div></div>
       ${list.length ? `<div class="vgrid">${list.slice(0, UI.vidShow).map(v => {
         const st = studentById(v.student_id);
         return `<div class="card vcard stack" data-vid="${v.id}">
@@ -967,7 +971,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612262101');
+  const { openCall } = await import('../lib/call.js?v=202612262119');
   await openCall({ meeting: m, store: s, role: 'coach' });
   D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => D.recAnswers);
   await refreshCalls();
@@ -1305,7 +1309,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612262101')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612262119')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
