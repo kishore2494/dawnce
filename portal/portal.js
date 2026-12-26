@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612211920';
-import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612211920';
-import { DEMO_COACH } from '../lib/demo.js?v=202612211920';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612211920';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612211920';
-import { CONFIG } from '../config.js?v=202612211920';
+import { store, isDemo } from '../lib/store.js?v=202612261749';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612261749';
+import { DEMO_COACH } from '../lib/demo.js?v=202612261749';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612261749';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612261749';
+import { CONFIG } from '../config.js?v=202612261749';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone,
-} from '../lib/util.js?v=202612211920';
+} from '../lib/util.js?v=202612261749';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -203,6 +203,7 @@ async function loadAll() {
     s.list('meeting_invites', {}, { order: null }),
   ]);
   D.lessons = await s.list('lessons').catch(() => []);
+  D.danceDays = can('videos') || can('students') ? await s.list('dance_days', {}, { order: 'date', since: ['date', addDays(today(), -1)] }).catch(() => []) : [];
   D.batchTrainers = await s.list('batch_trainers', {}, { order: null }).catch(() => []);
   // A trainer works with their own batches only.
   if (D.role === 'trainer') D.batches = D.batches.filter(b => D.batchTrainers.some(x => x.batch_id === b.id && x.user_id === D.session.user.id));
@@ -304,6 +305,34 @@ function firstSteps() {
 
 // ================= pages =================
 
+// Children who missed their batch's last 3 class days (all of them, and they did come before or
+// joined earlier): a friendly message now is what keeps them.
+function missingCard() {
+  const t = today();
+  const came = new Set(D.attendance.filter(a => a.status === 'present' && a.date >= addDays(t, -40)).map(a => a.student_id + '|' + a.date));
+  const gone = active().filter(st => {
+    const b = batchById(st.batch_id);
+    if (!b || b.active === false) return false;
+    const last = [];
+    for (let i = 1; i <= 35 && last.length < 3; i++) { const d = addDays(t, -i); if (runsOn(b, d) && d >= (st.joined_on || '')) last.push(d); }
+    return last.length === 3 && !last.some(d => came.has(st.id + '|' + d)) && !came.has(st.id + '|' + t);
+  });
+  if (!gone.length) return '';
+  return `<div class="card" id="missing"><h3>Missing you</h3><div class="muted small" style="margin-bottom:6px">Did not come to the last 3 classes.</div>
+    ${gone.slice(0, 8).map(st => {
+      const p = D.profiles.find(x => x.id === st.parent_id);
+      const wa = waLink(p?.phone, `Hi${p?.full_name ? ' ' + firstName(p.full_name) : ''}! We missed ${firstName(st.name)} in dance class. Is everything okay? We would love to see ${firstName(st.name)} at the next one.`);
+      return `<div class="row" style="padding:6px 0"><span class="grow">${esc(st.name)}<small class="muted" style="display:block">${esc(batchById(st.batch_id)?.name || '')}</small></span>${wa ? `<a class="btn ghost small" href="${esc(wa)}" target="_blank" rel="noopener">Message</a>` : ''}</div>`;
+    }).join('')}${gone.length > 8 ? `<div class="small muted">and ${gone.length - 8} more</div>` : ''}</div>`;
+}
+
+// Who played Lock It! in the kids' screen today: worth a word in class.
+function homeDancers() {
+  const ids = new Set((D.danceDays || []).filter(d => d.date === today()).map(d => d.student_id));
+  const names = active().filter(st => ids.has(st.id)).map(st => firstName(st.name));
+  return names.length ? `<div class="card"><h3>Danced at home today</h3><div>${names.map(esc).join(', ')}</div></div>` : '';
+}
+
 const pages = {
   dashboard() {
     const t = today();
@@ -373,6 +402,8 @@ const pages = {
           <div class="card"><h3>${vids ? 'Top this month' : 'Most classes this month'}</h3>${top.slice(0, 5).map((r, i) => `
             <div class="row" style="padding:6px 0"><span class="muted" style="width:18px">${i + 1}</span><span class="grow">${esc(r.student.name)}</span>${r.badge ? `<span class="badge-dot" style="background:${r.badge.color}" title="${r.badge.label}"></span>` : ''}<b>${vids ? r.points : r.classes}</b></div>`).join('') || '<div class="muted">No students yet.</div>'}
             <a href="#rewards" class="small muted">All rewards ›</a></div>
+          ${missingCard()}
+          ${homeDancers()}
           <div class="card feed"><h3>Latest</h3>${feed.map(f => `<div class="item"><span class="grow">${f.html}</span><span class="faint small">${fmtWhen(f.at)}</span></div>`).join('') || '<div class="muted">Nothing yet.</div>'}</div>
         </div>
       </div>`;
@@ -460,8 +491,8 @@ const pages = {
       .sort((a, b) => (UI.vidFilter === 'submitted' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
     const chips = ['Great energy!', 'Sharper locks', 'Watch the timing', 'Bend the knees more', 'Bigger points', 'Smile and enjoy it', 'Super progress!'];
     return `
-      <div class="page-head"><h1>Practice videos</h1>
-        <div class="tools">${[['submitted', 'To review'], ['reviewed', 'Reviewed'], ['all', 'All']].map(([k, l]) => `<button class="small ${UI.vidFilter === k ? '' : 'ghost'}" data-vf="${k}">${l}</button>`).join('')}</div></div>
+      <div class="page-head"><div><h1>Practice videos</h1>${window.showDirectoryPicker && D.role === 'coach' ? '<div class="muted">To keep the clips, save them to a folder on this computer. Pick the folder that TeraBox backs up and they go to TeraBox too.</div>' : ''}</div>
+        <div class="tools">${window.showDirectoryPicker && D.role === 'coach' ? '<button class="small ghost" data-act="save-videos">Save all to a folder</button>' : ''}${[['submitted', 'To review'], ['reviewed', 'Reviewed'], ['all', 'All']].map(([k, l]) => `<button class="small ${UI.vidFilter === k ? '' : 'ghost'}" data-vf="${k}">${l}</button>`).join('')}</div></div>
       ${list.length ? `<div class="vgrid">${list.slice(0, UI.vidShow).map(v => {
         const st = studentById(v.student_id);
         return `<div class="card vcard stack" data-vid="${v.id}">
@@ -549,7 +580,7 @@ const pages = {
   lessons() {
     const list = [...(D.lessons || [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
     return `
-      <div class="page-head"><div><h1>Lessons</h1><div class="muted">Clips families learn from, in the app's Practice tab under "Learn". Upload a video, or paste a YouTube, Instagram or Google Drive link to save space.</div></div>
+      <div class="page-head"><div><h1>Lessons</h1><div class="muted">Clips families learn from, in the app's Practice tab under "Learn". Upload a video, or paste a YouTube, TeraBox, Instagram or Google Drive link to save space.</div></div>
         <div class="tools"><button class="small" data-act="add-lesson">+ Add lesson</button></div></div>
       ${list.length ? `<div class="vgrid">${list.map(l => `<div class="card vcard lcard stack" data-lesson="${l.id}">
           <div class="row spread"><b>${esc(l.title)}</b><span class="pill">${l.batch_id ? esc(batchById(l.batch_id)?.name || 'Batch') : 'All batches'}</span></div>
@@ -927,7 +958,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612211920');
+  const { openCall } = await import('../lib/call.js?v=202612261749');
   await openCall({ meeting: m, store: s, role: 'coach' });
   await refreshCalls();
   render();
@@ -1247,6 +1278,7 @@ async function onClick(e) {
 
   const vf = d('data-vf');
   if (vf) { UI.vidFilter = vf; UI.vidShow = 40; return render(); }
+  if (act === 'save-videos') return saveVideosToFolder(e.target.closest('button'));
   if (act === 'more-videos') { UI.vidShow += 40; return render(); }
   const dv = d('data-del-video');
   if (dv) {
@@ -1263,7 +1295,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612211920')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612261749')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -1670,4 +1702,33 @@ function feeForm(fee, markPaid = false) {
     try { await s.remove('fees', fee.id); } catch (err) { return toast('Could not delete: ' + err.message); }
     D.fees = D.fees.filter(x => x.id !== fee.id); m.close(); toast('Fee deleted'); render();
   });
+}
+
+// Copies every practice clip that is still stored into a folder the coach picks: one
+// folder per child, clips that are already there are skipped. Works in Chrome and Edge.
+async function saveVideosToFolder(btn) {
+  let dir;
+  try { dir = await showDirectoryPicker({ id: 'dawnce-clips', mode: 'readwrite', startIn: 'videos' }); } catch { return; }
+  const list = D.videos.filter(v => v.storage_path);
+  const label = btn.textContent;
+  btn.disabled = true;
+  const clean = x => String(x || 'Unknown').replace(/[^\p{L}\p{M}\p{N} _-]+/gu, '').trim() || 'Unknown';
+  let saved = 0, there = 0, failed = 0;
+  for (const [i, v] of list.entries()) {
+    btn.textContent = `Saving ${i + 1} of ${list.length}…`;
+    let sub, name;
+    try {
+      sub = await dir.getDirectoryHandle(`${clean(studentById(v.student_id)?.name)} ${String(v.student_id).slice(0, 4)}`, { create: true });
+      name = `${String(v.created_at).slice(0, 10)} ${String(v.id).slice(0, 8)}.${v.storage_path.split('.').pop()}`;
+      const old = await sub.getFileHandle(name).then(h => h.getFile(), () => null);
+      if (old?.size) { there++; continue; }
+      const res = await fetch(await s.mediaUrl(v.storage_path));
+      if (!res.ok) throw new Error(res.status);
+      const out = await (await sub.getFileHandle(name, { create: true })).createWritable();
+      await res.body.pipeTo(out); // only becomes the real file once it is complete
+      saved++;
+    } catch { failed++; }
+  }
+  btn.disabled = false; btn.textContent = label;
+  toast(`${saved} saved${there ? `, ${there} already there` : ''}${failed ? `, ${failed} failed: try again` : ''}.`);
 }

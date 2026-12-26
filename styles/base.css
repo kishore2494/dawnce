@@ -126,7 +126,7 @@ textarea { min-height: 84px; resize: vertical; }
 .badge-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 1.5px solid var(--ink); }
 
 .demo-bar { background: var(--ink); color: var(--cream); font-size: 14px; font-weight: 700; white-space: nowrap; padding: var(--sat) 10px 0; height: calc(38px + var(--sat)); display: flex; align-items: center; justify-content: center; gap: 10px; position: sticky; top: 0; z-index: 25; }
-:lang(ta) .demo-bar { font-size: 16px; }
+:lang(ta) .demo-bar { font-size: 14px; gap: 7px; }
 .demo-bar button { min-height: 0; padding: 3px 12px; font-size: 13px; background: var(--cream); color: var(--ink); border-color: var(--cream); }
 /* Sample clip in demo mode: the dancer stands in for a child's practice video (a video area is ink). */
 .sample-clip { position: relative; width: 100%; aspect-ratio: 3 / 4; max-height: 360px; background: var(--ink); color: var(--cream); --powder: var(--red); border-radius: 10px; overflow: hidden; }

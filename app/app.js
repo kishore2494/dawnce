@@ -1,19 +1,20 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612211920';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612211920';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612211920';
-import { CONFIG } from '../config.js?v=202612211920';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612211920';
+import { store, isDemo } from '../lib/store.js?v=202612261749';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612261749';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612261749';
+import { CONFIG } from '../config.js?v=202612261749';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612261749';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
-  fmtWhen, fmtDays, dayName, monthStats, streak, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612211920';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612211920';
+  fmtWhen, fmtDays, dayName, monthStats, streak, firstName, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
+} from '../lib/util.js?v=202612261749';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612261749';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612211920';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612211920';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612211920';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612261749';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612261749';
+import { kidsHome, kidsLocker, kidsMount, lockIt, dancedDates, STICKERS } from '../lib/kids.js?v=202612261749';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612261749';
 
 useLang();
 const root = $('#root');
@@ -23,6 +24,28 @@ let s;
 // The sign-in ran out (signed out on another phone, password changed, account
 // deleted): the server then refuses with one of these errors.
 const signedOut = err => /permission denied|jwt|not authenticated|401/i.test(err?.message || '') || err?.message === t('err.signInAgain');
+
+// Files kept on the phone (sw.js): the next start does not wait for the network.
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ---------- last known data ----------
+// The last loaded data stays on this phone, so the app opens with it at once and
+// refreshes behind. Removed on sign-out. It is this family's own data only.
+const SAVED = 'dawnce-last';
+const dropSaved = () => { try { localStorage.removeItem(SAVED); } catch { /* storage blocked */ } };
+function readSaved() {
+  if (isDemo) return null;
+  try {
+    const c = JSON.parse(localStorage.getItem(SAVED));
+    const key = Object.keys(localStorage).find(k => /^sb-.*-auth-token$/.test(k));
+    const uidNow = key && JSON.parse(localStorage.getItem(key))?.user?.id;
+    return c?.v === 1 && uidNow && c.session.user.id === uidNow && Date.now() - c.at < 14 * 86400e3 ? c : null;
+  } catch { return null; }
+}
+function save(raw) {
+  if (isDemo) return;
+  try { localStorage.setItem(SAVED, JSON.stringify({ v: 1, at: Date.now(), session: S.session, raw })); } catch { dropSaved(); }
+}
 
 init();
 
@@ -35,6 +58,7 @@ async function startFailed(err) {
     return showAuth();
   }
   // No internet, or the server did not answer: say so, with a way to try again.
+  if (S.early && s) { if (navigator.onLine) toast(err.message); return; } // keep the last data; the offline bar says why
   root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
     <p>${t('err.offline')}</p><button data-act="retry">${t('retry')}</button></div></div>`;
   root.onclick = e => { if (e.target.closest('[data-act=retry]')) location.reload(); };
@@ -50,9 +74,14 @@ async function signInAgain(err) {
 }
 
 async function init() {
+  const saved = readSaved();
+  if (saved) {
+    try { S.session = saved.session; useData(saved.raw); render(); S.early = true; } catch { S.early = false; dropSaved(); }
+  }
   // Very slow mobile data: after 20 seconds say so, with "Try again", instead of a
   // "Loading…" that never ends. The app still opens if the data arrives later.
   const slow = setTimeout(() => {
+    if (S.early) return; // the last data is on screen
     root.innerHTML = `<div class="auth"><div class="auth-box stack" style="text-align:center">
       <p>${t('err.slow')}</p><button data-act="retry">${t('retry')}</button></div></div>`;
     root.onclick = e => { if (e.target.closest('[data-act=retry]')) location.reload(); };
@@ -62,6 +91,7 @@ async function init() {
 
 async function start() {
   try { s = await store(); } catch (err) { return startFailed(err); } // the backend's code did not download
+  if (S.early) bind(); // taps work while the fresh data loads
   let sess;
   try { sess = await s.session(); } catch (err) { return startFailed(err); }
   if (!sess) return showAuth();
@@ -79,7 +109,8 @@ async function start() {
   }
   S.session = sess;
   try { await loadData(); } catch (err) { return startFailed(err); }
-  render();
+  // Do not redraw under a sheet, a game or a call the family already opened.
+  if (!S.early || !document.querySelector('.modal-back, .call, .rec, .lockit, .celebrate')) render();
   bind();
   remind();
   startPush({
@@ -173,6 +204,7 @@ function remind() {
 }
 
 function showAuth() {
+  dropSaved(); S.early = false;
   // Back here because the sign-in ran out while the app was open (signInAgain): say why.
   try { if (sessionStorage.getItem('dawnce-signin-again')) { sessionStorage.removeItem('dawnce-signin-again'); toast(t('err.signInAgain')); } } catch { /* storage blocked */ }
   // After sign-in, go straight on to load the data: a full page reload here
@@ -185,7 +217,7 @@ async function loadData() {
   // One round of requests: the access rules already limit attendance, videos
   // and fees to this parent's children, so we need not wait for the child list.
   // (A slow phone on mobile data pays for every extra round trip.)
-  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons] = await Promise.all([
+  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays] = await Promise.all([
     s.list('students', { parent_id: uidMe }, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
     s.list('announcements'),
@@ -196,7 +228,15 @@ async function loadData() {
     s.list('meetings', {}, { order: 'starts_at', asc: true }),
     s.list('meeting_invites', {}, { order: null }),
     s.list('lessons').catch(() => []), // older backends have no lessons yet
+    s.list('dance_days', {}, { order: 'date' }).catch(() => []),
   ]);
+  const raw = { students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays };
+  useData(raw);
+  save(raw);
+}
+
+function useData({ students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays = [] }) {
+  S.danceDays = danceDays;
   setMeetings(meetings, invites);
   S.lessons = lessons;
   S.students = students.filter(st => st.status !== 'left');
@@ -239,7 +279,7 @@ function refreshCalls() {
       const [meetings, invites] = await Promise.all([s.list('meetings', {}, { order: 'starts_at', asc: true }), s.list('meeting_invites', {}, { order: null })]);
       if (!setMeetings(meetings, invites)) return;
       remind();
-      if (S.tab === 'today' && !$('.modal-back') && !$('.celebrate')) render();
+      if (S.tab === 'today' && !$('.modal-back') && !$('.celebrate') && !$('.lockit')) render();
     } catch { /* offline: keep what is shown */ } finally { callFetch = null; }
   })());
 }
@@ -248,7 +288,7 @@ function callCards() {
   const live = S.meetings.filter(isLive);
   const next = S.meetings.filter(isUpcoming).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612211920').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612261749').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -266,7 +306,7 @@ function callCards() {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612211920');
+  const { openCall } = await import('../lib/call.js?v=202612261749');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -274,17 +314,74 @@ const batchOf = st => S.batches.find(b => b.id === st?.batch_id);
 
 // ---------- layout ----------
 
+// The kids' look (lib/kids.js) is for children up to 12; the family can choose the other look in Me.
+const LOOK = 'dawnce-look';
+const lookChoice = () => { try { return localStorage.getItem(LOOK) || ''; } catch { return ''; } };
+const kidsLook = () => (lookChoice() ? lookChoice() === 'kids' : (child()?.age ? child().age <= 12 : child()?.name !== S.session.profile?.full_name)); // no age: a child, unless the account holder is the dancer
+function kidCtx() {
+  const st = child(), b = batchOf(st), td = today(), state = classState(b);
+  const on = !!b && st.status !== 'paused' && b.active !== false;
+  return {
+    st, attendance: S.attendance, videos: S.videos, danceDays: S.danceDays || [], starsHtml, monthName: fmtMonth(S.month),
+    cls: { today: on && runsOn(b, td), open: on && state === 'open', over: state === 'after', home: on && isHomeDay(b, td), time: b ? fmtTime(b.start_time) : '' },
+    live: childCalls(),
+    feedback: S.videos.filter(v => v.student_id === st.id && v.status === 'reviewed').sort((a, c) => (c.reviewed_at || '').localeCompare(a.reviewed_at || ''))[0],
+  };
+}
+const childCalls = () => callCards();
+const needsParent = () => payable(S.fees).length > 0;
+
 function render() {
   if (S.closed) return; // the account was just deleted: keep the "deleted" screen
   if (!S.students.length) return renderWaiting();
   const tabs = [['today', t('tab.today'), iconSun], ['practice', t('tab.practice'), iconCam], ['progress', t('tab.progress'), iconStar], ['me', t('tab.me'), iconUser]];
+  const kids = kidsLook();
+  document.documentElement.classList.toggle('kids-look', kids);
+  if (kids) { tabs[0][1] = t('kid.tabHome'); tabs[1][1] = t('kid.tabShow'); tabs[2][1] = t('kid.tabLocker'); tabs[3][1] = t('kid.tabMe'); }
+  const view = kids && S.tab === 'today' ? childSwitcher() + kidsHome(kidCtx())
+    : kids && S.tab === 'progress' ? childSwitcher() + kidsLocker(kidCtx())
+    : (kids && S.tab === 'me' ? feeBanner() + newsCards() + weekLine() : '') + views[S.tab]();
   root.innerHTML = `
     ${demoBar(async () => { await s.reset(); location.reload(); })}
-    <main class="screen" id="screen">${views[S.tab]()}</main>
+    <main class="screen" id="screen">${view}</main>
     <nav class="tabbar">${tabs.map(([k, label, icon]) => `
-      <button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon()}<span>${label}</span></button>`).join('')}
+      <button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon()}<span>${label}</span>${kids && k === 'me' && needsParent() ? '<i class="alert"></i>' : ''}</button>`).join('')}
     </nav>`;
-  if (S.tab === 'progress') loadLeaderboard();
+  if (kids) { kidsMount(root); if (S.tab === 'progress') loadTeam(); }
+  else if (S.tab === 'progress') loadLeaderboard();
+}
+
+// For the parent: how the week went, per child.
+function weekLine() {
+  const td = today();
+  return `<div class="card">${S.students.map(st => {
+    const n = [...dancedDates({ ...kidCtx(), st })].filter(d => d > addDays(td, -7) && d <= td).length;
+    return `<div>${t(n === 1 ? 'kid.weekParent1' : 'kid.weekParentN', { name: `<b>${esc(firstName(st.name))}</b>`, n })}</div>`;
+  }).join('')}</div>`;
+}
+
+const newsCards = () => S.announcements.slice(0, 2).map(a => `<div class="card"><div class="muted small">${fmtDate(a.created_at)}</div><h3 style="margin:4px 0 6px">${esc(a.title)}</h3><p class="pre">${esc(a.body)}</p></div>`).join('');
+
+// Kids: what the whole class danced together this month, instead of a ranking.
+async function loadTeam() {
+  const el = $('#team-n'), st = child();
+  if (!st?.batch_id) { el.closest('.card').remove(); return; }
+  try { el.textContent = (await s.leaderboard(st.batch_id, monthOf(today()))).reduce((n, r) => n + r.videos + r.classes, 0); } catch { el.closest('.card')?.remove(); }
+}
+
+function playLockIt() {
+  const st = child();
+  lockIt({ name: st.name, onDone: async () => {
+    const before = dancedDates(kidCtx()).size;
+    if (!S.danceDays.some(d => d.student_id === st.id && d.date === today())) {
+      try { S.danceDays.push(await s.insert('dance_days', { student_id: st.id, date: today() })); }
+      catch (err) { if (!/duplicate|unique/i.test(err.message)) toast(err.message); else S.danceDays.push({ student_id: st.id, date: today() }); }
+    }
+    render();
+    const now = dancedDates(kidCtx()).size;
+    const won = now > before && STICKERS.includes(now);
+    (await import('../lib/dancer.js?v=202612261749')).celebrate({ title: t(won ? 'kid.newSticker' : 'kid.great'), sub: t(won ? 'kid.inLocker' : 'kid.greatSub', { name: firstName(st.name) }), ms: won ? 3400 : 2600 });
+  } });
 }
 
 function childSwitcher() {
@@ -383,7 +480,7 @@ const views = {
       </button>
       ${lastFb ? `<div class="card"><div class="row spread"><span class="muted small">${t('today.feedback', { date: fmtDate(lastFb.reviewed_at) })}</span>${starsHtml(lastFb.stars)}</div>
         <p class="quote serif">“${esc(lastFb.feedback || t('today.wellDone'))}”</p><div class="small faint">${esc(lastFb.note || '')}</div></div>` : ''}
-      ${S.announcements.slice(0, 2).map(a => `<div class="card"><div class="muted small">${fmtDate(a.created_at)}</div><h3 style="margin:4px 0 6px">${esc(a.title)}</h3><p class="pre">${esc(a.body)}</p></div>`).join('')}
+      ${newsCards()}
     `;
   },
 
@@ -490,6 +587,7 @@ const views = {
       <div class="stack" style="margin-top:20px">
         <a class="btn ghost wide" href="${esc('https://wa.me/?text=' + encodeURIComponent(t(S.students.every(st => Number(st.age) >= 18) ? 'me.inviteTextSelf' : 'me.inviteText', { program: CONFIG.programName, brand: CONFIG.brandName, url: new URL('../enroll/?src=friend', location.href).href })))}" target="_blank" rel="noopener">${t('me.invite')}</a>
         ${wa ? `<a class="btn ghost wide" href="${esc(wa)}" target="_blank" rel="noopener">${t('me.message')}</a>` : ''}
+        <button class="ghost wide" data-act="look">${t(kidsLook() ? 'kid.lookClassic' : 'kid.lookKids')}</button>
         <button class="ghost wide" data-act="signout">${t('signOut')}</button>
         <div class="lang-row">${langSwitch('ghost wide')}</div>
       </div>
@@ -551,6 +649,8 @@ function bind() {
     const lesson = tg.closest('[data-lesson]')?.dataset.lesson;
     if (lesson) return playLesson(lesson);
     const act = tg.closest('[data-act]')?.dataset.act;
+    if (act === 'lockit') return playLockIt();
+    if (act === 'look') { try { localStorage.setItem(LOOK, kidsLook() ? 'classic' : 'kids'); } catch { /* storage blocked */ } S.tab = 'today'; render(); window.scrollTo(0, 0); return; }
     if (act === 'checkin') return checkIn(tg.closest('button'));
     if (act === 'pay') return payFees();
     const rc = tg.closest('[data-receipt]')?.dataset.receipt;
@@ -564,7 +664,7 @@ function bind() {
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612211920');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612261749');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
@@ -600,11 +700,11 @@ function bind() {
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
     // In a video call: no reload, its pictures need the mobile data more.
-    if (document.hidden || $('.modal-back') || $('.rec') || $('.call') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
+    if (document.hidden || $('.modal-back') || $('.rec') || $('.call') || $('.lockit') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
     lastLoad = Date.now();
     try { await loadData(); render(); } catch (err) { if (signedOut(err)) signInAgain(); /* else offline: keep what is shown */ }
   });
-  setInterval(() => { if (!document.hidden && !$('.modal-back') && !$('.call') && S.tab === 'today') render(); }, 60000);
+  setInterval(() => { if (!document.hidden && !$('.modal-back') && !$('.call') && !$('.lockit') && S.tab === 'today') render(); }, 60000);
   root.addEventListener('click', e => { if (e.target.closest('label.btn')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
   // Android app: the back button closes a sheet, then goes to Today, then puts
   // the app in the background (not closed), so opening it again is instant.
@@ -613,6 +713,8 @@ function bind() {
     if (call) return call.back();
     const rec = document.querySelector('.rec');
     if (rec) return rec.close();
+    const game = document.querySelector('.lockit');
+    if (game) return game.close();
     const open = document.querySelector('.celebrate, .modal-back');
     if (open) return open.click();
     if (S.tab !== 'today') { S.tab = 'today'; render(); window.scrollTo(0, 0); return; }
@@ -650,7 +752,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612211920')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612261749')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     if (/duplicate|unique/i.test(err.message)) toast(t('toast.already'));
@@ -699,7 +801,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612211920');
+      const { celebrate } = await import('../lib/dancer.js?v=202612261749');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -761,7 +863,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612211920').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612261749').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 // Google Play: a parent can delete their account from inside the app.
@@ -796,6 +898,7 @@ function deleteAccountFlow() {
 async function signOut() {
   await stopPush(s);
   await s.signOut();
+  dropSaved();
   localStorage.removeItem('dawnce-child');
   location.reload();
 }

@@ -1,0 +1,62 @@
+/* The kids' screen (lib/kids.js). Same three colours as the rest: cream room, ink words, the red dot,
+   here very big: the sun. Targets are at least 76px high (about 2 cm wide zones for small hands). */
+.kids-look .screen { padding-top: calc(10px + var(--sat)); }
+.scene { position: relative; height: min(44vh, 380px); margin: 0 -16px; overflow: hidden; border-bottom: 4px solid var(--ink); }
+.scene-sun { position: absolute; left: 50%; bottom: 0; width: min(70vw, 300px); aspect-ratio: 1; margin-left: calc(min(70vw, 300px) / -2); border-radius: 50%; background: var(--red); transform: translateY(calc(82% - var(--p) * 74%)); transition: transform .9s cubic-bezier(.2, .8, .2, 1); }
+.scene-rays { position: absolute; left: 50%; bottom: -10%; width: 620px; height: 620px; margin-left: -310px; border-radius: 50%; opacity: 0; background: repeating-conic-gradient(var(--red) 0 4deg, transparent 4deg 20deg); -webkit-mask: radial-gradient(circle, transparent 52%, #000 53% 64%, transparent 65%); mask: radial-gradient(circle, transparent 52%, #000 53% 64%, transparent 65%); }
+.scene.up .scene-rays { opacity: 1; bottom: -46%; animation: rays 24s linear infinite; }
+@keyframes rays { to { transform: rotate(360deg); } }
+.scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); --powder: var(--red); }
+.scene-name { position: absolute; left: 16px; top: 6px; font-weight: 800; font-size: 20px; line-height: 1; pointer-events: none; }
+.name-word { font-size: clamp(32px, 11vw, 48px); letter-spacing: -.02em; }
+.scene-say { margin: 14px 0; font-size: 21px; font-weight: 800; text-align: center; }
+
+.missions { display: grid; gap: 12px; }
+.mission { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 88px; padding: 12px 16px; border-radius: 24px; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); box-shadow: 0 5px 0 var(--ink); text-align: left; transition: transform .08s, box-shadow .08s; }
+.mission:active:not(.done):not(:disabled) { transform: translateY(5px); box-shadow: 0 0 0 var(--ink); }
+.mission:disabled { opacity: 1; border-style: dashed; box-shadow: none; }
+.mission.done { background: var(--ink); color: var(--cream); box-shadow: none; }
+.m-ic { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--ink); color: var(--cream); }
+.mission.done .m-ic { background: var(--cream); color: var(--ink); }
+.k-ic { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.m-tx { flex: 1; min-width: 0; }
+.m-tx b { display: block; font-size: 23px; font-weight: 800; line-height: 1.05; }
+.m-tx small { display: block; font-size: 16px; font-weight: 600; margin-top: 3px; }
+.m-ok { width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--ink); display: grid; place-items: center; flex: none; }
+.mission.done .m-ok { background: var(--red); border-color: var(--red); }
+
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 20px 0 14px; text-align: center; font-weight: 700; font-size: 15px; }
+.week i { display: block; width: 34px; height: 34px; border-radius: 50%; margin: 0 auto 4px; border: 2.5px solid var(--ink-15); }
+.week .on i { background: var(--red); border-color: var(--red); }
+.week .now i { border-color: var(--ink); }
+
+.next-sticker { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; color: var(--ink); background: var(--cream); border: 2px solid var(--ink); padding: 12px 16px; }
+.next-sticker .sticker { width: 64px; flex: none; }
+.next-sticker b { font-size: 19px; display: block; } .next-sticker small { font-size: 16px; font-weight: 600; }
+.sticker circle { fill: none; stroke: var(--ink-62); stroke-width: 14; stroke-dasharray: 60 40; }
+.sticker path { fill: var(--ink-15); }
+.sticker.got circle { stroke: var(--ink); stroke-dasharray: none; fill: var(--red); }
+.sticker.got path { fill: var(--ink); }
+.sticker.got.s1 circle { fill: var(--ink); } .sticker.got.s1 path { fill: var(--cream); }
+.sticker.got.s2 circle { fill: var(--cream); }
+.coach-says { margin-top: 12px; } .coach-says small { font-size: 16px; font-weight: 700; display: block; }
+.locker-top { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 14px; font-size: 21px; font-weight: 800; }
+.locker-top b { font-size: 64px; line-height: 1; }
+.locker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+.locker > div { text-align: center; font-weight: 800; font-size: 18px; color: var(--ink-62); }
+.locker > div.got { color: var(--ink); }
+.locker .sticker { width: 100%; max-width: 116px; }
+.team { margin-top: 20px; display: flex; align-items: center; gap: 14px; font-size: 18px; font-weight: 700; } .team b { font-size: 44px; line-height: 1; }
+.kids-look .tab { font-size: 14px; } .kids-look .tab svg { width: 30px; height: 30px; }
+.tab .alert { position: absolute; top: 5px; right: calc(50% - 22px); width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid var(--ink); }
+
+.lockit { position: fixed; inset: 0; z-index: 65; background: var(--cream); color: var(--ink); --powder: var(--red); display: grid; }
+.lockit.freeze { background: var(--red); --powder: var(--cream); }
+.lockit canvas { position: absolute; left: 0; right: 0; top: calc(70px + var(--sat)); width: 100%; height: 62%; color: var(--ink); }
+.lk-word { position: absolute; left: 10px; right: 10px; bottom: calc(6% + var(--sab)); text-align: center; font-weight: 800; font-size: clamp(56px, 19vw, 130px); line-height: 1; text-transform: uppercase; }
+.lockit.freeze .lk-word { color: var(--cream); }
+.lockit.count canvas { opacity: .15; } .lockit.count .lk-word { bottom: 34%; font-size: 46vw; }
+.lk-x { position: absolute; z-index: 2; right: 14px; top: calc(12px + var(--sat)); width: 52px; min-height: 52px; padding: 0; border-radius: 50%; font-size: 20px; }
+.lk-dots { position: absolute; left: 16px; top: calc(30px + var(--sat)); display: flex; gap: 7px; }
+.lk-dots i { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--ink); } .lk-dots i.on { background: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .scene-rays, .scene-sun { animation: none !important; transition: none; } }
