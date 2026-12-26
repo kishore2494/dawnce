@@ -96,6 +96,20 @@
 .week .stamp i { animation: dot .4s .9s cubic-bezier(.3, 1.6, .5, 1) backwards; } @keyframes dot { from { transform: translate(-50%, -50%) scale(0); } }
 .week .stamp path { animation: loop .8s .3s backwards; } @keyframes loop { from { opacity: 0; } }
 
+/* Show: a stage with one red button. */
+.stage { position: relative; height: 270px; margin: 0 -16px; overflow: hidden; border-bottom: 4px solid var(--ink); }
+.stage h1 { position: absolute; left: 16px; top: 4px; margin: 0; font-size: clamp(32px, 11vw, 48px); font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+.rec-dot { position: absolute; left: 50%; top: 158px; width: 148px; height: 148px; min-height: 0; margin: 0; padding: 0; translate: -50% -50%; display: grid; place-items: center; border-radius: 50%; border: 5px solid var(--ink); background: var(--red); color: var(--ink); box-shadow: 0 7px 0 var(--ink); cursor: pointer; transition: transform .08s, box-shadow .08s; }
+.rec-dot:hover { background: var(--red); }
+.rec-dot:active { transform: translateY(7px); box-shadow: 0 0 0 var(--ink); }
+.rec-dot .k-ic { width: 66px; height: 66px; }
+.stage .lk-ring { top: 158px; width: 190px; height: 190px; animation: beat 2.4s ease-out infinite; } .stage .lk-ring.b { animation-delay: 1.2s; }
+.stage .point .p-arm.l { animation: up .7s ease-in-out 6 alternate; transform: rotate(88deg); } @keyframes up { from { transform: rotate(78deg); } to { transform: rotate(104deg); } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.kids-look .choose { width: 100%; }
+.kids-look .video-item { border-width: 3px; border-radius: 24px; } .kids-look .video-item .play { width: 64px; height: 64px; min-height: 64px; border-radius: 50%; }
+.kids-look .enter .rec-dot { animation: land .5s .1s cubic-bezier(.3, 1.5, .5, 1) backwards; } @keyframes land { from { transform: translateY(-190px) scale(.8); } }
+
 .next-sticker { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; color: var(--ink); background: var(--cream); border: 2px solid var(--ink); padding: 12px 16px; }
 .next-sticker .sticker { width: 64px; flex: none; }
 .next-sticker b { font-size: 19px; display: block; } .next-sticker small { font-size: 16px; font-weight: 600; }
