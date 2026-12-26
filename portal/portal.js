@@ -1,14 +1,14 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612261846';
-import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612261846';
-import { DEMO_COACH } from '../lib/demo.js?v=202612261846';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612261846';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612261846';
-import { CONFIG } from '../config.js?v=202612261846';
+import { store, isDemo } from '../lib/store.js?v=202612262056';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262056';
+import { DEMO_COACH } from '../lib/demo.js?v=202612262056';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262056';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262056';
+import { CONFIG } from '../config.js?v=202612262056';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
   monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone,
-} from '../lib/util.js?v=202612261846';
+} from '../lib/util.js?v=202612262056';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -202,6 +202,7 @@ async function loadAll() {
     s.list('meetings', {}, { order: 'starts_at', asc: true }),
     s.list('meeting_invites', {}, { order: null }),
   ]);
+  D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => []);
   D.lessons = await s.list('lessons').catch(() => []);
   D.danceDays = can('videos') || can('students') ? await s.list('dance_days', {}, { order: 'date', since: ['date', addDays(today(), -1)] }).catch(() => []) : [];
   D.batchTrainers = await s.list('batch_trainers', {}, { order: null }).catch(() => []);
@@ -481,7 +482,7 @@ const pages = {
         const joined = D.invites.filter(i => i.meeting_id === m.id && i.joined_at).map(i => studentById(i.student_id)?.name).filter(Boolean);
         const mins = m.live_at && m.ended_at ? Math.max(1, Math.round((Date.parse(m.ended_at) - Date.parse(m.live_at)) / 60000)) : null;
         return `<tr><td>${fmtWhen(m.live_at || m.starts_at)}</td><td>${esc(m.title)}<div class="small muted">${callKind(m)}</div></td>
-          <td class="small">${esc(invitedNames(m))}</td><td class="small">${joined.length ? esc(joined.join(', ')) : '<span class="faint">Nobody</span>'}</td>
+          <td class="small">${esc(invitedNames(m))}</td><td class="small">${joined.length ? esc(joined.join(', ')) : '<span class="faint">Nobody</span>'}${recordAnswers(m)}</td>
           <td>${mins ? mins + ' min' : '<span class="faint">Not started</span>'}</td></tr>`;
       }).join('')}</tbody></table></div>` : '<div class="card empty">No calls yet.</div>'}`;
   },
@@ -491,7 +492,7 @@ const pages = {
       .sort((a, b) => (UI.vidFilter === 'submitted' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
     const chips = ['Great energy!', 'Sharper locks', 'Watch the timing', 'Bend the knees more', 'Bigger points', 'Smile and enjoy it', 'Super progress!'];
     return `
-      <div class="page-head"><div><h1>Practice videos</h1>${window.showDirectoryPicker && D.role === 'coach' ? '<div class="muted">To keep the clips, save them to a folder on this computer. Pick the folder that TeraBox backs up and they go to TeraBox too.</div>' : ''}</div>
+      <div class="page-head"><div><h1>Practice videos</h1>${window.showDirectoryPicker && D.role === 'coach' ? '<div class="muted">To keep the clips, save them to a folder on this computer. To keep them in TeraBox, drag that folder into TeraBox.</div>' : ''}</div>
         <div class="tools">${window.showDirectoryPicker && D.role === 'coach' ? '<button class="small ghost" data-act="save-videos">Save all to a folder</button>' : ''}${[['submitted', 'To review'], ['reviewed', 'Reviewed'], ['all', 'All']].map(([k, l]) => `<button class="small ${UI.vidFilter === k ? '' : 'ghost'}" data-vf="${k}">${l}</button>`).join('')}</div></div>
       ${list.length ? `<div class="vgrid">${list.slice(0, UI.vidShow).map(v => {
         const st = studentById(v.student_id);
@@ -940,6 +941,14 @@ function invitedNames(m) {
   return kids.join(', ') || 'Nobody yet';
 }
 
+// What each parent said when the class was recorded (their last answer in that call).
+function recordAnswers(m) {
+  const by = new Map();
+  for (const a of D.recAnswers) if (a.meeting_id === m.id) by.set(a.profile_id, { names: a.students, ok: a.ok, was: a.ok || by.get(a.profile_id)?.was });
+  const say = (label, f) => { const n = [...by.values()].filter(f).map(x => x.names); return n.length ? `<div class="small muted">${label}: ${esc(n.join(', '))}</div>` : ''; };
+  return say('May be in the recording', x => x.ok) + say('Said yes, then no', x => !x.ok && x.was) + say('Said no to recording', x => !x.ok && !x.was);
+}
+
 let callFetch = null;
 function refreshCalls() {
   return (callFetch ||= (async () => {
@@ -958,8 +967,9 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612261846');
+  const { openCall } = await import('../lib/call.js?v=202612262056');
   await openCall({ meeting: m, store: s, role: 'coach' });
+  D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => D.recAnswers);
   await refreshCalls();
   render();
 }
@@ -1295,7 +1305,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612261846')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612262056')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');

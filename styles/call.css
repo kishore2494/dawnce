@@ -38,7 +38,8 @@ html.in-call, html.in-call body { overflow: hidden; }
 .tile.has-video .tile-fit { display: grid; }
 .call-strip .tile .tile-fit { display: none; }
 .tile.weak .tile-name::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex: none; }
-.call-rec { position: absolute; right: 16px; top: calc(12px + var(--sat)); z-index: 4; display: flex; align-items: center; gap: 7px; font-weight: 700; background: var(--ink); padding: 6px 12px; border: 1.5px solid var(--cream-20); border-radius: 99px; }
+.call-rec { position: absolute; right: 16px; top: calc(12px + var(--sat)); z-index: 4; display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14px; color: var(--cream); background: var(--ink); min-height: 0; padding: 6px 12px; border: 1.5px solid var(--cream-20); border-radius: 99px; cursor: default; }
+.call-rec.tap { min-height: 44px; border-color: var(--cream); cursor: pointer; }
 .call-rec i { width: 10px; height: 10px; border-radius: 50%; background: var(--red); animation: live 1.4s infinite; }
 .call-stage .tile-ph { font-size: 56px; }
 .call-stage .tile-name { font-size: 15px; padding: 6px 12px; }
@@ -88,9 +89,11 @@ html.in-call, html.in-call body { overflow: hidden; }
 
 .call-sheet { position: absolute; inset: 0; z-index: 8; background: rgba(21, 18, 20, .7); display: grid; place-items: end center; }
 /* The sheet is a cream card again (ink words, ink buttons). */
-.call-sheet-box { --bg: var(--cream); --panel: var(--cream); --text: var(--ink); --edge: var(--ink); --muted: var(--ink-72); --line: var(--ink-15); color: var(--ink); width: min(420px, 100%); background: var(--cream); border: 2px solid var(--ink); border-radius: 20px 20px 0 0; padding: 20px 18px calc(20px + var(--sab)); display: grid; gap: 10px; }
+.call-sheet-box { --bg: var(--cream); --panel: var(--cream); --panel-2: var(--cream); --text: var(--ink); --edge: var(--ink); --muted: var(--ink-72); --line: var(--ink-15); color: var(--ink); width: min(420px, 100%); background: var(--cream); border: 2px solid var(--ink); border-radius: 20px 20px 0 0; padding: 20px 18px calc(20px + var(--sab)); display: grid; gap: 10px; }
 .call-sheet-box p { margin: 0 0 6px; font-size: 18px; font-weight: 700; text-align: center; }
 .call-sheet-box button { width: 100%; min-height: 52px; }
+.call-sheet-note { margin: -4px 0 6px; font-size: 15px; line-height: 1.4; text-align: center; color: var(--ink-72); }
+.call-sheet-box input { font-size: 24px; font-weight: 700; text-align: center; min-height: 56px; }
 .call-sheet-box .danger-solid { background: var(--ink); border-color: var(--ink); color: var(--cream); }
 @media (min-width: 700px) { .call-sheet { place-items: center; } .call-sheet-box { border-radius: 20px; } }
 
