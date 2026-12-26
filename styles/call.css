@@ -83,7 +83,8 @@ html.in-call, html.in-call body { overflow: hidden; }
 .call-msg h2 { font-size: 40px; line-height: 1; text-transform: uppercase; font-stretch: 110%; margin-bottom: 12px; }
 .call-msg h2::after { content: '.'; }
 .call-msg p { color: var(--muted); margin: 0 auto 22px; max-width: 360px; font-size: 16px; font-weight: 600; }
-.call-msg button { min-width: 160px; }
+.call-msg button, .call-msg .btn { min-width: 160px; }
+.call-msg p b { overflow-wrap: anywhere; } .call-msg .btn + button { display: block; margin: 12px auto 0; }
 .call-spin { width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--cream-20); border-top-color: var(--red); margin: 0 auto 16px; animation: call-spin 0.9s linear infinite; }
 @keyframes call-spin { to { transform: rotate(360deg); } }
 .call.over .call-bar, .call.over .call-self { visibility: hidden; }

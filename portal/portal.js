@@ -1,13 +1,13 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612262223';
-import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262223';
-import { DEMO_COACH } from '../lib/demo.js?v=202612262223';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262223';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262223';
-import { CONFIG } from '../config.js?v=202612262223';
+import { store, isDemo } from '../lib/store.js?v=202612262305';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262305';
+import { DEMO_COACH } from '../lib/demo.js?v=202612262305';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262305';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262305';
+import { CONFIG } from '../config.js?v=202612262305';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
-  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone, weekday } from '../lib/util.js?v=202612262223';
+  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone, weekday } from '../lib/util.js?v=202612262305';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -366,7 +366,8 @@ function danceWeeks() {
 
 // The studio's TeraBox (its two folders were made for this). terabox.com does not open on some Indian
 // networks; 1024terabox.com is TeraBox's own second address.
-const teraBox = folder => (D.role === 'coach' ? `<a class="btn small ghost" href="https://www.1024terabox.com/main?category=all&path=${encodeURIComponent('/' + folder)}" target="_blank" rel="noopener">Open TeraBox</a>` : '');
+const teraUrl = folder => 'https://www.1024terabox.com/main?category=all&path=' + encodeURIComponent('/' + folder);
+const teraBox = folder => (D.role === 'coach' ? `<a class="btn small ghost" href="${teraUrl(folder)}" target="_blank" rel="noopener">Open TeraBox</a>` : '');
 
 const pages = {
   dashboard() {
@@ -1002,8 +1003,8 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612262223');
-  await openCall({ meeting: m, store: s, role: 'coach' });
+  const { openCall } = await import('../lib/call.js?v=202612262305');
+  await openCall({ meeting: m, store: s, role: 'coach', keep: D.role === 'coach' ? { href: teraUrl('Dawnce classes'), label: 'Put it in TeraBox' } : null });
   D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => D.recAnswers);
   await refreshCalls();
   render();
@@ -1340,7 +1341,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612262223')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612262305')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -1595,7 +1596,7 @@ function studentForm(st = {}, fromLead = null) {
         <div class="small faint">The parent creates an account in the app first. Then pick it here to link the child.</div></div>
       <div class="grid2"><div><label>Status</label><select name="status">${['active', 'paused', 'left'].map(v => `<option ${v === (st.status || 'active') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div><label>Joined on</label><input type="date" name="joined_on" value="${esc(st.joined_on || today())}"></div></div>
-      <div><label>Notes</label><textarea name="notes">${esc(st.notes || '')}</textarea></div>
+      <div><label>Notes (the family can read them)</label><textarea name="notes">${esc(st.notes || '')}</textarea></div>
       <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
   const form = m.el.querySelector('#sf');
@@ -1696,7 +1697,7 @@ function leadForm() {
       <div class="grid2"><div><label>Child's name</label><input name="child_name"></div><div><label>Child's age</label><input name="child_age" type="number" data-num min="3" max="80"></div></div>
       <div class="grid2"><div><label>Batch wanted</label><select name="preferred_batch"><option value="">Not sure</option>${D.batches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>
         <div><label>Source</label><select name="source">${['Instagram', 'WhatsApp', 'Friend', 'Website', 'Walk-in', 'Other'].map(x => `<option>${x}</option>`).join('')}</select></div></div>
-      <div><label>Notes</label><textarea name="notes"></textarea></div>
+      <div><label>Notes (the family can read them)</label><textarea name="notes"></textarea></div>
       <div class="row"><span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
   m.el.querySelector('#lf').onsubmit = async e => {
@@ -1724,7 +1725,7 @@ function feeForm(fee, markPaid = false) {
       <div class="grid2"><div><label>Paid on</label><input type="date" name="paid_on" value="${esc(fee.paid_on || today())}"></div>
         <div><label>Method</label><select name="method">${['UPI', 'Cash', 'Bank transfer', 'Card', ''].map(x => `<option value="${x}" ${x === (fee.method || 'UPI') ? 'selected' : ''}>${x || 'Other'}</option>`).join('')}</select></div></div>
       <div class="grid2"><div><label>Reference (UPI ref, cheque no.)</label><input name="reference" maxlength="60" value="${esc(fee.reference || fee.claim_ref || '')}"></div>
-        <div><label>Note</label><input name="note" maxlength="120" value="${esc(fee.note || '')}"></div></div>
+        <div><label>Note (the family can read it)</label><input name="note" maxlength="120" value="${esc(fee.note || '')}"></div></div>
       ${fee.receipt_no ? `<div class="small muted">Receipt ${esc(fee.receipt_no)}</div>` : ''}
       <div class="row">${fee.id ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
