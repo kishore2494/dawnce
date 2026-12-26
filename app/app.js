@@ -1,20 +1,21 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612262135';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612262135';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612262135';
-import { CONFIG } from '../config.js?v=202612262135';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612262135';
+import { store, isDemo } from '../lib/store.js?v=202612262223';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612262223';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612262223';
+import { CONFIG } from '../config.js?v=202612262223';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612262223';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, firstName, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612262135';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612262135';
+} from '../lib/util.js?v=202612262223';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612262223';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612262135';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612262135';
-import { kidsHome, kidsLocker, kidsStage, kidsMount, lockIt, dancedDates, STICKERS } from '../lib/kids.js?v=202612262135';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612262135';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612262223';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612262223';
+import { kidsHome, kidsLocker, kidsStage, kidsMount, dancedDates, STICKERS } from '../lib/kids.js?v=202612262223';
+import { playGame, gameOf } from '../lib/games.js?v=202612262223';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612262223';
 
 useLang();
 const root = $('#root');
@@ -45,6 +46,24 @@ function readSaved() {
 function save(raw) {
   if (isDemo) return;
   try { localStorage.setItem(SAVED, JSON.stringify({ v: 1, at: Date.now(), session: S.session, raw })); } catch { dropSaved(); }
+}
+
+// ---------- game days ----------
+// A finished game counts on the screen at once. The day waits on this phone until it is seen in the
+// server's list, so a game without internet is not lost. The server takes days up to a week old (supabase/kids.sql).
+const WAITING = 'dawnce-days';
+const sameDay = (a, b) => a.student_id === b.student_id && a.date === b.date;
+let waiting = [], sending = null;
+try { waiting = JSON.parse(localStorage.getItem(WAITING)) || []; } catch { /* storage blocked */ }
+const setWaiting = list => { waiting = list; try { localStorage.setItem(WAITING, JSON.stringify(list)); } catch { /* storage blocked */ } };
+function sendDays() {
+  return (sending ||= (async () => {
+    for (const d of waiting.filter(x => !x.sent && S.students.some(st => st.id === x.student_id))) {
+      try { await s.insert('dance_days', { student_id: d.student_id, date: d.date }); }
+      catch (err) { if (!/duplicate|unique/i.test(err.message)) continue; } // no internet: with the next load, or when it is back
+      setWaiting(waiting.map(x => (sameDay(x, d) ? { ...x, sent: true } : x)));
+    }
+  })().finally(() => { sending = null; }));
 }
 
 // The app could not start: the sign-in ran out, or there is no internet.
@@ -219,11 +238,12 @@ function remind() {
 
 function showAuth() {
   dropSaved(); S.early = false;
+  S.out = true; // the timers of the page before this one must not draw over the form
   // Back here because the sign-in ran out while the app was open (signInAgain): say why.
   try { if (sessionStorage.getItem('dawnce-signin-again')) { sessionStorage.removeItem('dawnce-signin-again'); toast(t('err.signInAgain')); } } catch { /* storage blocked */ }
   // After sign-in, go straight on to load the data: a full page reload here
   // cost about 2 seconds on a 2 GB phone.
-  authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => { root.onclick = null; root.onsubmit = null; root.innerHTML = `<div class="auth"><div class="muted">${t('loading')}</div></div>`; init(); } });
+  authScreen(root, s, { audience: 'parent', demoEmail: DEMO_PARENT, onDone: () => { S.out = false; root.onclick = null; root.onsubmit = null; root.innerHTML = `<div class="auth"><div class="muted">${t('loading')}</div></div>`; init(); } });
 }
 
 async function loadData() {
@@ -241,17 +261,19 @@ async function loadData() {
     s.list('fees', {}, { order: 'month' }),
     s.list('meetings', {}, { order: 'starts_at', asc: true }),
     s.list('meeting_invites', {}, { order: null }),
-    s.list('lessons').catch(() => []), // older backends have no lessons yet
-    s.list('dance_days', {}, { order: 'date' }).catch(() => []),
+    s.list('lessons').catch(() => S.lessons || []), // older backends have no lessons yet
+    s.list('dance_days', {}, { order: 'date' }).catch(() => null),
   ]);
-  const raw = { students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays };
+  if (danceDays) setWaiting(waiting.filter(d => d.date >= addDays(today(), -7) && !danceDays.some(x => sameDay(x, d))));
+  const raw = { students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays: danceDays || S.danceDays || [] };
   useData(raw);
   S.fresh = true;
   save(raw);
+  sendDays();
 }
 
 function useData({ students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays = [] }) {
-  S.danceDays = danceDays;
+  S.danceDays = [...danceDays, ...waiting.filter(d => !danceDays.some(x => sameDay(x, d)))];
   setMeetings(meetings, invites);
   S.lessons = lessons;
   S.students = students.filter(st => st.status !== 'left');
@@ -289,6 +311,7 @@ function setMeetings(meetings, invites) {
 
 let callFetch = null;
 function refreshCalls() {
+  if (S.out) return;
   return (callFetch ||= (async () => {
     try {
       const [meetings, invites] = await Promise.all([s.list('meetings', {}, { order: 'starts_at', asc: true }), s.list('meeting_invites', {}, { order: null })]);
@@ -305,7 +328,7 @@ function callCards(which = '') {
   const live = which === 'later' ? [] : S.meetings.filter(isLive);
   const next = S.meetings.filter(m => isUpcoming(m) && (!which || isToday(m) === (which === 'now'))).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612262135').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612262223').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -323,7 +346,7 @@ function callCards(which = '') {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612262135');
+  const { openCall } = await import('../lib/call.js?v=202612262223');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -339,7 +362,7 @@ function kidCtx() {
   const st = child(), b = batchOf(st), td = today(), state = classState(b);
   const on = !!b && st.status !== 'paused' && b.active !== false;
   return {
-    st, attendance: S.attendance, videos: S.videos, danceDays: S.danceDays || [], starsHtml, monthName: fmtMonth(S.month),
+    st, attendance: S.attendance, videos: S.videos, danceDays: S.danceDays || [], starsHtml, monthName: fmtMonth(monthOf(today())),
     cls: { today: on && runsOn(b, td), open: on && state === 'open', over: state === 'after', home: on && isHomeDay(b, td), time: b ? fmtTime(b.start_time) : '' },
     live: childCalls(),
     feedback: S.videos.filter(v => v.student_id === st.id && v.status === 'reviewed').sort((a, c) => (c.reviewed_at || '').localeCompare(a.reviewed_at || ''))[0],
@@ -349,7 +372,7 @@ const childCalls = () => callCards('now');
 const needsParent = () => payable(S.fees).length > 0;
 
 function render() {
-  if (S.closed) return; // the account was just deleted: keep the "deleted" screen
+  if (S.closed || S.out) return; // the account was just deleted, or the sign-in form is shown: keep that
   if (!S.students.length) return renderWaiting();
   const tabs = [['today', t('tab.today'), iconSun], ['practice', t('tab.practice'), iconCam], ['progress', t('tab.progress'), iconStar], ['me', t('tab.me'), iconUser]];
   const kids = kidsLook();
@@ -386,18 +409,17 @@ async function loadTeam() {
   try { el.textContent = (await s.leaderboard(st.batch_id, monthOf(today()))).reduce((n, r) => n + r.videos + r.classes, 0); } catch { el.closest('.card')?.remove(); }
 }
 
-function playLockIt() {
-  const st = child();
-  lockIt({ name: st.name, onDone: async () => {
-    const before = dancedDates(kidCtx()).size;
-    if (!S.danceDays.some(d => d.student_id === st.id && d.date === today())) {
-      try { S.danceDays.push(await s.insert('dance_days', { student_id: st.id, date: today() })); }
-      catch (err) { if (!/duplicate|unique/i.test(err.message)) toast(err.message); else S.danceDays.push({ student_id: st.id, date: today() }); }
-    }
+function playToday() {
+  const st = child(), day = { student_id: st.id, date: today() }; // the child and the day the game was started
+  const danced = () => dancedDates({ ...kidCtx(), st }).size;
+  playGame(gameOf(day.date), { date: day.date, onDone: async () => {
+    const before = danced();
+    if (!S.danceDays.some(d => sameDay(d, day))) { S.danceDays.push(day); setWaiting([...waiting, day]); }
+    sendDays();
     render();
-    const now = dancedDates(kidCtx()).size;
+    const now = danced();
     const won = now > before && STICKERS.includes(now);
-    (await import('../lib/dancer.js?v=202612262135')).celebrate({ title: t(won ? 'kid.newSticker' : 'kid.great'), sub: t(won ? 'kid.inLocker' : 'kid.greatSub', { name: firstName(st.name) }), ms: won ? 3400 : 2600 });
+    (await import('../lib/dancer.js?v=202612262223')).celebrate({ title: t(won ? 'kid.newSticker' : 'kid.great'), sub: t(won ? 'kid.inLocker' : 'kid.greatSub', { name: firstName(st.name) }), ms: won ? 3400 : 2600 });
   } });
 }
 
@@ -668,7 +690,7 @@ function bind() {
     const lesson = tg.closest('[data-lesson]')?.dataset.lesson;
     if (lesson) return playLesson(lesson);
     const act = tg.closest('[data-act]')?.dataset.act;
-    if (act === 'lockit') return playLockIt();
+    if (act === 'play') return playToday();
     if (act === 'look') { try { localStorage.setItem(LOOK, kidsLook() ? 'classic' : 'kids'); } catch { /* storage blocked */ } S.tab = 'today'; render(); window.scrollTo(0, 0); return; }
     if (act === 'checkin') return checkIn(tg.closest('button'));
     if (act === 'pay') return payFees();
@@ -683,7 +705,7 @@ function bind() {
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612262135');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612262223');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
@@ -711,7 +733,7 @@ function bind() {
   document.body.append(offBar);
   const showNet = () => { offBar.hidden = navigator.onLine; };
   addEventListener('offline', showNet);
-  addEventListener('online', showNet);
+  addEventListener('online', () => { showNet(); sendDays(); });
   showNet();
   s.onMeetings(() => refreshCalls());
   setInterval(() => { if (!document.hidden) refreshCalls(); }, 30000);
@@ -719,12 +741,12 @@ function bind() {
   document.addEventListener('visibilitychange', async () => {
     // Coming back from the camera or gallery: do not re-render, or the picked file is lost.
     // In a video call: no reload, its pictures need the mobile data more.
-    if (document.hidden || $('.modal-back') || $('.rec') || $('.call') || $('.lockit') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
+    if (S.out || document.hidden || $('.modal-back') || $('.rec') || $('.call') || $('.lockit') || Date.now() - S.picking < 600000 || Date.now() - lastLoad < 20000) return;
     lastLoad = Date.now();
     try { await loadData(); render(); } catch (err) { if (signedOut(err)) signInAgain(); /* else offline: keep what is shown */ }
   });
   setInterval(() => { if (!document.hidden && !$('.modal-back') && !$('.call') && !$('.lockit') && S.tab === 'today') render(); }, 60000);
-  root.addEventListener('click', e => { if (e.target.closest('label.btn')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
+  root.addEventListener('click', e => { if (e.target.closest('label')?.querySelector('[data-pick]')) S.picking = Date.now(); }, true);
   // Android app: the back button closes a sheet, then goes to Today, then puts
   // the app in the background (not closed), so opening it again is instant.
   window.Capacitor?.Plugins?.App?.addListener('backButton', () => {
@@ -771,7 +793,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612262135')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612262223')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     if (/duplicate|unique/i.test(err.message)) toast(t('toast.already'));
@@ -820,7 +842,7 @@ async function sendVideo(file) {
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612262135');
+      const { celebrate } = await import('../lib/dancer.js?v=202612262223');
       if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
@@ -882,7 +904,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612262135').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612262223').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 // Google Play: a parent can delete their account from inside the app.

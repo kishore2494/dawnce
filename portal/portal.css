@@ -78,7 +78,9 @@ button.tick.on, span.tick.on { background: var(--ink); border-color: var(--ink);
 
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; }
 .bars div { flex: 1; background: var(--ink); border-radius: 3px 3px 0 0; min-height: 2px; position: relative; }
+.bars div > span { position: absolute; left: 0; right: 0; bottom: calc(100% + 2px); text-align: center; font-size: 13px; font-weight: 700; }
 .bars div.zero { background: var(--line); }
+.bars div.part { background: none; border: 2px solid var(--ink); border-bottom: 0; }
 .bars-x { display: flex; gap: 4px; font-size: 11px; color: var(--faint); margin-top: 4px; }
 .bars-x span { flex: 1; text-align: center; }
 

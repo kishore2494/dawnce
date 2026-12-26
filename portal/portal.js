@@ -1,14 +1,13 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612262135';
-import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262135';
-import { DEMO_COACH } from '../lib/demo.js?v=202612262135';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262135';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262135';
-import { CONFIG } from '../config.js?v=202612262135';
+import { store, isDemo } from '../lib/store.js?v=202612262223';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262223';
+import { DEMO_COACH } from '../lib/demo.js?v=202612262223';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262223';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262223';
+import { CONFIG } from '../config.js?v=202612262223';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
-  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone,
-} from '../lib/util.js?v=202612262135';
+  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone, weekday } from '../lib/util.js?v=202612262223';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
@@ -130,9 +129,10 @@ const LISTS = {
   fees: () => s.list('fees', {}, { order: 'month' }),
   lessons: () => s.list('lessons'),
   announcements: () => s.list('announcements'),
+  danceDays: () => (can('videos') || can('students') ? s.list('dance_days', {}, { order: 'date', since: ['date', addDays(today(), -62)] }) : Promise.resolve([])),
 };
 const LIVE = {
-  dashboard: ['attendance', 'videos', 'leads', 'profiles', 'students', 'fees'],
+  dashboard: ['attendance', 'videos', 'danceDays', 'leads', 'profiles', 'students', 'fees'],
   fees: ['fees', 'students', 'profiles'],
   attendance: ['attendance'],
   videos: ['videos', 'students'],
@@ -204,7 +204,7 @@ async function loadAll() {
   ]);
   D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => []);
   D.lessons = await s.list('lessons').catch(() => []);
-  D.danceDays = can('videos') || can('students') ? await s.list('dance_days', {}, { order: 'date', since: ['date', addDays(today(), -1)] }).catch(() => []) : [];
+  D.danceDays = await LISTS.danceDays().catch(() => []);
   D.batchTrainers = await s.list('batch_trainers', {}, { order: null }).catch(() => []);
   // A trainer works with their own batches only.
   if (D.role === 'trainer') D.batches = D.batches.filter(b => D.batchTrainers.some(x => x.batch_id === b.id && x.user_id === D.session.user.id));
@@ -334,6 +334,36 @@ function homeDancers() {
   return names.length ? `<div class="card"><h3>Danced at home today</h3><div>${names.map(esc).join(', ')}</div></div>` : '';
 }
 
+// Is the app used? On how many days a week does a child dance: in class, on video or with the day's game.
+// This is what tells if a new screen works; days, not minutes or taps.
+const NEW_KIDS_SCREEN = '2026-12-26';
+function danceWeeks() {
+  const t = today(), mon = addDays(t, -((weekday(t) + 6) % 7));
+  const all = [
+    ...D.attendance.filter(a => a.status === 'present').map(a => [a.student_id, a.date]),
+    ...D.videos.map(v => [v.student_id, today(new Date(v.created_at))]),
+    ...(D.danceDays || []).map(d => [d.student_id, d.date]),
+  ];
+  const seen = new Set(all.map(([id, d]) => id + d)), last = {}; // child and day, once; the last day of each child
+  for (const [id, d] of all) if (d > (last[id] || '')) last[id] = d;
+  const weeks = [];
+  for (let w = 7; w >= 0; w--) {
+    const from = addDays(mon, -7 * w), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(from, i)).filter(d => d <= t);
+    let n = 0, there = 0; // days danced; days the children were in the studio's list
+    for (const st of D.students) {
+      if (st.status !== 'active' && !(last[st.id] >= from)) continue; // one who left counts until the last day danced
+      for (const d of days) { const danced = seen.has(st.id + d); n += danced; there += danced || (st.joined_on || '') <= d; }
+    }
+    weeks.push({ from, now: w === 0, avg: there ? n / there * days.length : 0, isNew: NEW_KIDS_SCREEN >= from && NEW_KIDS_SCREEN <= addDays(from, 6) });
+  }
+  if (!weeks.some(w => w.avg)) return '';
+  const max = Math.max(...weeks.map(w => w.avg));
+  return `<div class="card"><h3>Days danced per child, each week</h3>
+    <div class="bars">${weeks.map(w => `<div class="${w.avg ? '' : 'zero'}${w.now ? ' part' : ''}" style="height:${w.avg ? Math.max(3, Math.round(w.avg / max * 84)) : 2}%" title="Week of ${fmtDate(w.from)}: ${w.avg.toFixed(1)} days"><span>${w.avg ? w.avg.toFixed(1) : ''}</span></div>`).join('')}</div>
+    <div class="bars-x">${weeks.map(w => `<span>${w.now ? 'now' : fmtDate(w.from, { day: 'numeric', month: 'short' })}</span>`).join('')}</div>
+    <div class="muted small" style="margin-top:8px">Class, practice video or the day's game: each day counts once. The open bar is this week so far.${weeks.some(w => w.isNew) ? ` The moving kids' screen came on ${fmtDate(NEW_KIDS_SCREEN)}.` : ''}</div></div>`;
+}
+
 // The studio's TeraBox (its two folders were made for this). terabox.com does not open on some Indian
 // networks; 1024terabox.com is TeraBox's own second address.
 const teraBox = folder => (D.role === 'coach' ? `<a class="btn small ghost" href="https://www.1024terabox.com/main?category=all&path=${encodeURIComponent('/' + folder)}" target="_blank" rel="noopener">Open TeraBox</a>` : '');
@@ -409,6 +439,7 @@ const pages = {
             <a href="#rewards" class="small muted">All rewards ›</a></div>
           ${missingCard()}
           ${homeDancers()}
+          ${can('videos') && can('students') ? danceWeeks() : ''}
           <div class="card feed"><h3>Latest</h3>${feed.map(f => `<div class="item"><span class="grow">${f.html}</span><span class="faint small">${fmtWhen(f.at)}</span></div>`).join('') || '<div class="muted">Nothing yet.</div>'}</div>
         </div>
       </div>`;
@@ -971,7 +1002,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612262135');
+  const { openCall } = await import('../lib/call.js?v=202612262223');
   await openCall({ meeting: m, store: s, role: 'coach' });
   D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => D.recAnswers);
   await refreshCalls();
@@ -1309,7 +1340,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612262135')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612262223')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');

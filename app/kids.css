@@ -1,6 +1,6 @@
 /* The kids' screen (lib/kids.js). Same three colours as the rest: cream room, ink words, the red dot,
    here very big: the sun. Targets are at least 76px high (about 2 cm wide zones for small hands). */
-.kids-look .screen { padding-top: calc(10px + var(--sat)); overflow-x: clip; }
+.kids-look .screen { padding-top: calc(10px + var(--sat)); overflow-x: hidden; overflow-x: clip; }
 .scene { position: relative; height: min(44vh, 380px); margin: 0 -16px; overflow: hidden; border-bottom: 4px solid var(--ink); }
 .scene { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .scene-sky { position: absolute; left: 50%; bottom: 0; width: min(70vw, 300px); aspect-ratio: 1; margin-left: calc(min(70vw, 300px) / -2); transform: translateY(calc(82% - var(--p) * 74%)); transition: transform 1.1s cubic-bezier(.3, 1.5, .5, 1); }
@@ -10,6 +10,7 @@
 .kolam { position: absolute; left: -16.667%; top: -16.667%; width: 133.333%; height: 133.333%; }
 .kolam path { fill: none; stroke: var(--ink); stroke-width: 4.5; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - max(var(--p), 0)); transition: stroke-dashoffset 1.6s .5s ease-out; }
 .kolam circle { fill: var(--red); opacity: clamp(0, (var(--p) * 12 - var(--i)) * 10, 1); transition: opacity .2s calc(.5s + var(--i) * .1s); }
+.scene.jump .scene-sky, .scene.jump .kolam * { transition: none; }
 .scene.up .kolam { animation: turn 40s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); --powder: var(--red); }
@@ -75,9 +76,10 @@
 .mission.next { animation: nudge 5s 2.5s infinite; } @keyframes nudge { 0%, 12%, 100% { transform: none; } 2% { transform: rotate(-1.2deg) scale(1.015); } 5% { transform: rotate(1.2deg) scale(1.015); } 8% { transform: rotate(-.7deg); } }
 .mission.nudge { animation: shake .5s; }
 @keyframes shake { 20% { transform: translateX(-7px) rotate(-1deg); } 45% { transform: translateX(6px) rotate(1deg); } 70% { transform: translateX(-4px); } }
-.mission.next[data-mission=class] .k-ic { transform-origin: 50% 90%; animation: hello 1.4s ease-in-out 4; } @keyframes hello { 0%, 50%, 100% { transform: none; } 12%, 37% { transform: rotate(-16deg); } 25% { transform: rotate(16deg); } }
-.mission.next[data-mission=lock] .k-ic path { animation: shackle 1.6s ease-in-out 4; } @keyframes shackle { 0%, 45%, 100% { transform: none; } 55%, 85% { transform: translateY(-2.500px); } }
-.mission.next[data-mission=show] .k-ic circle + circle { transform-origin: 12px 12px; animation: rec 1.2s ease-in-out 4; } @keyframes rec { 50% { transform: scale(.55); } }
+.mission.next[data-ico=hand] .k-ic { transform-origin: 50% 90%; animation: hello 1.4s ease-in-out 4; } @keyframes hello { 0%, 50%, 100% { transform: none; } 12%, 37% { transform: rotate(-16deg); } 25% { transform: rotate(16deg); } }
+.mission.next[data-ico=lock] .k-ic path { animation: shackle 1.6s ease-in-out 4; } @keyframes shackle { 0%, 45%, 100% { transform: none; } 55%, 85% { transform: translateY(-2.500px); } }
+.mission.next[data-ico=beat] .k-ic, .mission.next[data-ico=echo] .k-ic { animation: rec2 1.04s ease-in-out 5; } @keyframes rec2 { 50% { transform: translateY(-3px) rotate(-7deg); } }
+.mission.next[data-ico=show] .k-ic circle + circle { transform-origin: 12px 12px; animation: rec 1.2s ease-in-out 4; } @keyframes rec { 50% { transform: scale(.55); } }
 /* Just done: ink runs over the card from the tick, and the tick is stamped. */
 .mission.stamp { background: var(--cream); animation: thud .3s .55s; } @keyframes thud { 40% { transform: scale(.975); } }
 .mission.stamp::before { content: ''; position: absolute; right: 36px; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); animation: ink .55s ease-in forwards; } @keyframes ink { to { transform: scale(90); } }
@@ -99,11 +101,11 @@
 /* Show: a stage with one red button. */
 .stage { position: relative; height: 270px; margin: 0 -16px; overflow: hidden; border-bottom: 4px solid var(--ink); }
 .stage h1 { position: absolute; left: 16px; top: 4px; margin: 0; font-size: clamp(32px, 11vw, 48px); font-weight: 800; line-height: 1; letter-spacing: -.02em; }
-.rec-dot { position: absolute; left: 50%; top: 158px; width: 148px; height: 148px; min-height: 0; margin: 0; padding: 0; translate: -50% -50%; display: grid; place-items: center; border-radius: 50%; border: 5px solid var(--ink); background: var(--red); color: var(--ink); box-shadow: 0 7px 0 var(--ink); cursor: pointer; transition: transform .08s, box-shadow .08s; }
+.rec-dot { position: absolute; left: 50%; top: 158px; width: 148px; height: 148px; min-height: 0; margin: -74px 0 0 -74px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 5px solid var(--ink); background: var(--red); color: var(--ink); box-shadow: 0 7px 0 var(--ink); cursor: pointer; transition: transform .08s, box-shadow .08s; }
 .rec-dot:hover { background: var(--red); }
 .rec-dot:active { transform: translateY(7px); box-shadow: 0 0 0 var(--ink); }
 .rec-dot .k-ic { width: 66px; height: 66px; }
-.stage .lk-ring { top: 158px; width: 190px; height: 190px; animation: beat 2.4s ease-out infinite; } .stage .lk-ring.b { animation-delay: 1.2s; }
+.stage .lk-ring { --w: 190px; top: 158px; animation: beat 2.4s ease-out infinite; } .stage .lk-ring.b { animation-delay: 1.2s; }
 .stage .point .p-arm.l { animation: up .7s ease-in-out 6 alternate; transform: rotate(88deg); } @keyframes up { from { transform: rotate(78deg); } to { transform: rotate(104deg); } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .kids-look .choose { width: 100%; }
@@ -148,7 +150,7 @@
 .lockit.freeze { --powder: var(--cream); }
 .lk-wipe { position: absolute; inset: 0; background: var(--red); clip-path: circle(0 at 50% 42%); transition: clip-path .16s ease-in; }
 .freeze .lk-wipe { clip-path: circle(120% at 50% 42%); transition: clip-path .14s ease-out; }
-.lk-ring { position: absolute; left: 50%; top: 42%; width: 92vw; height: 92vw; max-width: 520px; max-height: 520px; border-radius: 50%; border: 5px solid var(--ink); opacity: 0; translate: -50% -50%; }
+.lk-ring { position: absolute; left: 50%; top: 42%; --w: min(92vw, 520px); width: var(--w); height: var(--w); margin: calc(var(--w) / -2) 0 0 calc(var(--w) / -2); border-radius: 50%; border: 5px solid var(--ink); opacity: 0; }
 .moving .lk-ring { animation: beat 1.04s ease-out infinite; } .moving .lk-ring.b { animation-delay: .52s; } @keyframes beat { from { transform: scale(.35); opacity: .22; } to { transform: scale(1.25); opacity: 0; } }
 .lockit canvas { position: absolute; left: 0; right: 0; top: calc(70px + var(--sat)); width: 100%; height: 62%; color: var(--ink); }
 .lk-word { position: absolute; left: 10px; right: 10px; bottom: calc(6% + var(--sab)); text-align: center; font-weight: 800; font-size: clamp(56px, 19vw, 130px); line-height: 1; text-transform: uppercase; }
@@ -158,4 +160,24 @@
 .lk-x { position: absolute; z-index: 2; right: 14px; top: calc(12px + var(--sat)); width: 52px; min-height: 52px; padding: 0; border-radius: 50%; font-size: 20px; }
 .lk-dots { position: absolute; left: 16px; top: calc(30px + var(--sat)); display: flex; gap: 7px; z-index: 1; }
 .lk-dots i { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--ink); } .lk-dots i.on { background: var(--ink); animation: pop .35s cubic-bezier(.3, 1.8, .5, 1); } @keyframes pop { from { transform: scale(2.2); } }
-@media (prefers-reduced-motion: reduce) { .kids-look *, .kids-look *::before, .lockit * { animation: none !important; transition: none !important; } }
+/* Copy Me!: the moves of the routine as cards, and the place of the dancer below them. */
+.lk-cards { position: absolute; left: 0; right: 0; top: calc(82px + var(--sat)); display: flex; justify-content: center; gap: 2.5vw; }
+.lk-cards svg { width: min(19vw, 96px); transition: transform .12s; }
+.lk-cards circle { fill: none; stroke: var(--ink); stroke-width: 26; stroke-dasharray: 60 45; opacity: .4; } .lk-cards path { fill: var(--ink); opacity: 0; }
+.lk-cards .on circle { stroke-dasharray: none; opacity: 1; } .lk-cards .on path { opacity: 1; }
+.lk-cards .now { transform: scale(1.22); } .lk-cards .now circle { fill: var(--ink); } .lk-cards .now path { fill: var(--cream); }
+.g-echo canvas { top: calc(82px + min(24vw, 120px) + var(--sat)); height: 50%; } .g-echo .lk-ring, .g-echo .lk-wipe { top: 48%; } .g-echo .lk-wipe { top: 0; }
+.g-echo .lk-word { font-size: clamp(40px, 14vw, 100px); }
+/* Kolam Beat: Pulli stomps in the middle, the kolam grows around it. */
+.lk-kolam { position: absolute; left: 50%; top: 42%; --w: min(94vw, 56vh); width: var(--w); height: var(--w); margin: calc(var(--w) / -2) 0 0 calc(var(--w) / -2); }
+.lk-kolam path { fill: none; stroke: var(--ink); stroke-width: 6; stroke-linecap: round; } .lk-kolam .rail { stroke: var(--ink-15); stroke-width: 3; }
+.lk-kolam g path { stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: 0; } .lk-kolam g circle { fill: var(--red); transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform .25s .12s cubic-bezier(.3, 2, .5, 1); }
+.lk-kolam .on path { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset .28s ease-out; } .lk-kolam .on circle { transform: scale(1); }
+.g-beat canvas { display: none; } .g-beat { touch-action: none; user-select: none; -webkit-user-select: none; }
+.g-beat .lk-friend { left: 50%; right: auto; bottom: auto; top: 42%; width: min(34vw, 20vh); max-width: none; transform: translate(-50%, -50%); }
+.g-beat .lk-ring { --w: 40vw; }
+.g-beat.won .lk-kolam { animation: turn 9s linear infinite; }
+.stomp .p-all { animation: stomp .52s cubic-bezier(.3, 0, .7, 1) infinite; } @keyframes stomp { 0%, 100% { transform: scale(1.1, .88); } 45% { transform: translateY(-15px) scale(.96, 1.05); } }
+.stomp .p-arm.l { animation: arml .52s ease-in-out infinite; } .stomp .p-arm.r { animation: armr .52s ease-in-out infinite; }
+.lk-spark { position: absolute; width: 13px; height: 13px; border-radius: 50%; background: var(--red); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .kids-look *, .kids-look *::before, .lockit * { animation: none !important; transition: none !important; } .mission.stamp { background: var(--ink); } }
