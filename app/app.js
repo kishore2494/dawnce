@@ -1,21 +1,22 @@
 // Dawnce mobile app for parents and children. This page is what the Android
 // capsule shows. Tabs: Today, Practice, Progress, Me.
-import { store, isDemo } from '../lib/store.js?v=202612262305';
-import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612262305';
-import { DEMO_PARENT } from '../lib/demo.js?v=202612262305';
-import { CONFIG } from '../config.js?v=202612262305';
-import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612262305';
+import { store, isDemo } from '../lib/store.js?v=202612292247';
+import { authScreen, demoBar, toast, modal, $, formData } from '../lib/ui.js?v=202612292247';
+import { DEMO_PARENT } from '../lib/demo.js?v=202612292247';
+import { CONFIG } from '../config.js?v=202612292247';
+import { t, useLang, langSwitch, lang } from '../lib/i18n.js?v=202612292247';
 import {
   toMinutes, nowMinutes, esc, today, monthOf, addDays, daysInMonth, runsOn, classState, nextClassDate, fmtDate, fmtMonth, fmtTime,
   fmtWhen, fmtDays, dayName, monthStats, streak, firstName, nextBadge, money, waLink, initials, uid, isHomeDay, setCheckinOpen, checkinOpenMin,
-} from '../lib/util.js?v=202612262305';
-import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612262305';
+} from '../lib/util.js?v=202612292247';
+import { scheduleReminders, scheduleCallReminders, remindersSupported, remindersOn, setReminders } from '../lib/remind.js?v=202612292247';
 
-import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612262305';
-import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612262305';
-import { kidsHome, kidsLocker, kidsStage, kidsMount, dancedDates, STICKERS } from '../lib/kids.js?v=202612262305';
-import { playGame, gameOf } from '../lib/games.js?v=202612262305';
-import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612262305';
+import { startPush, stopPush, ringStatus, openRingSettings, pushReady, setPushRemind } from '../lib/push.js?v=202612292247';
+import { openPay, openReceipt, payable, feeState, PILL, feeLabel } from '../lib/payfees.js?v=202612292247';
+import { kidsHome, kidsLocker, kidsStage, kidsMount, dancedDates, STICKERS } from '../lib/kids.js?v=202612292247';
+import { playGame, gameOf } from '../lib/games.js?v=202612292247';
+import { taskState, taskPath, lockRow, openLocks } from '../lib/tasks.js?v=202612292247';
+import { canRecord, openRecorder, shrink, durationOf, VIDEO } from '../lib/video.js?v=202612292247';
 
 useLang();
 const root = $('#root');
@@ -251,7 +252,7 @@ async function loadData() {
   // One round of requests: the access rules already limit attendance, videos
   // and fees to this parent's children, so we need not wait for the child list.
   // (A slow phone on mobile data pays for every extra round trip.)
-  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays] = await Promise.all([
+  const [students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays, tasks] = await Promise.all([
     s.list('students', { parent_id: uidMe }, { order: 'name', asc: true }),
     s.list('batches', {}, { order: 'start_time', asc: true }),
     s.list('announcements'),
@@ -263,19 +264,21 @@ async function loadData() {
     s.list('meeting_invites', {}, { order: null }),
     s.list('lessons').catch(() => S.lessons || []), // older backends have no lessons yet
     s.list('dance_days', {}, { order: 'date' }).catch(() => null),
+    s.list('tasks', {}, { order: 'pos', asc: true }).catch(() => S.tasks || []), // only the open ones: the server hides the rest
   ]);
   if (danceDays) setWaiting(waiting.filter(d => d.date >= addDays(today(), -7) && !danceDays.some(x => sameDay(x, d))));
-  const raw = { students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays: danceDays || S.danceDays || [] };
+  const raw = { students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays: danceDays || S.danceDays || [], tasks };
   useData(raw);
   S.fresh = true;
   save(raw);
   sendDays();
 }
 
-function useData({ students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays = [] }) {
+function useData({ students, batches, announcements, settings, attendance, videos, fees, meetings, invites, lessons, danceDays = [], tasks = [] }) {
   S.danceDays = [...danceDays, ...waiting.filter(d => !danceDays.some(x => sameDay(x, d)))];
   setMeetings(meetings, invites);
   S.lessons = lessons;
+  S.tasks = tasks;
   S.students = students.filter(st => st.status !== 'left');
   S.batches = batches;
   S.settings = settings;
@@ -328,7 +331,7 @@ function callCards(which = '') {
   const live = which === 'later' ? [] : S.meetings.filter(isLive);
   const next = S.meetings.filter(m => isUpcoming(m) && (!which || isToday(m) === (which === 'now'))).slice(0, 2);
   const names = m => kidsIn(m).map(st => esc(st.name)).join(', ');
-  if (live.length) import('../lib/call.js?v=202612262305').then(c => c.preloadCall()).catch(() => {});
+  if (live.length) import('../lib/call.js?v=202612292247').then(c => c.preloadCall()).catch(() => {});
   return live.map(m => `
     <div class="card call-card">
       <div class="row"><span class="live-dot"></span><b>${t('call.live')}</b></div>
@@ -346,7 +349,7 @@ function callCards(which = '') {
 async function joinCall(id) {
   const m = S.meetings.find(x => x.id === id);
   if (!m) return;
-  const { openCall } = await import('../lib/call.js?v=202612262305');
+  const { openCall } = await import('../lib/call.js?v=202612292247');
   await openCall({ meeting: { ...m }, store: s, role: 'family' });
   refreshCalls();
 }
@@ -364,11 +367,13 @@ function kidCtx() {
   return {
     st, attendance: S.attendance, videos: S.videos, danceDays: S.danceDays || [], starsHtml, monthName: fmtMonth(monthOf(today())),
     cls: { today: on && runsOn(b, td), open: on && state === 'open', over: state === 'after', home: on && isHomeDay(b, td), time: b ? fmtTime(b.start_time) : '' },
-    live: childCalls(),
+    live: childCalls(), task: tasksOf(st).open, locks: locksOf(st),
     feedback: S.videos.filter(v => v.student_id === st.id && v.status === 'reviewed').sort((a, c) => (c.reviewed_at || '').localeCompare(a.reviewed_at || ''))[0],
   };
 }
 const childCalls = () => callCards('now');
+const tasksOf = st => taskState(st, S);
+const locksOf = st => lockRow(tasksOf(st), openLocks(st, S.videos));
 const needsParent = () => payable(S.fees).length > 0;
 
 function render() {
@@ -419,7 +424,7 @@ function playToday() {
     render();
     const now = danced();
     const won = now > before && STICKERS.includes(now);
-    (await import('../lib/dancer.js?v=202612262305')).celebrate({ title: t(won ? 'kid.newSticker' : 'kid.great'), sub: t(won ? 'kid.inLocker' : 'kid.greatSub', { name: firstName(st.name) }), ms: won ? 3400 : 2600 });
+    (await import('../lib/dancer.js?v=202612292247')).celebrate({ title: t(won ? 'kid.newSticker' : 'kid.great'), sub: t(won ? 'kid.inLocker' : 'kid.greatSub', { name: firstName(st.name) }), ms: won ? 3400 : 2600 });
   } });
 }
 
@@ -517,6 +522,7 @@ const views = {
           <div class="muted small">${nb ? t(nb.left === 1 ? 'today.more1' : 'today.moreN', { n: nb.left, badge: badgeName(nb) }) : t('today.top')}</div>
         </div><span class="muted" aria-hidden="true">›</span>
       </button>
+      ${taskStrip(st)}
       ${lastFb ? `<div class="card"><div class="row spread"><span class="muted small">${t('today.feedback', { date: fmtDate(lastFb.reviewed_at) })}</span>${starsHtml(lastFb.stars)}</div>
         <p class="quote serif">“${esc(lastFb.feedback || t('today.wellDone'))}”</p><div class="small faint">${esc(lastFb.note || '')}</div></div>` : ''}
       ${newsCards()}
@@ -528,12 +534,15 @@ const views = {
     const st = child();
     const vids = S.videos.filter(v => v.student_id === st.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
     const kids = kidsLook();
-    const choose = `<label class="btn ghost ${kids ? 'choose' : 'grow'}" style="margin:0">${t('practice.choose')}<input type="file" accept="video/*" class="hidden" data-pick></label>`;
+    const state = tasksOf(st);
+    const choose = `<label class="btn ghost ${kids && !state.open ? 'choose' : 'grow'}" style="margin:0">${t('practice.choose')}<input type="file" accept="video/*" class="hidden" data-pick></label>`;
     const record = (attrs, inner) => (canRecord() ? `<button ${attrs} data-act="record">${inner}</button>` : `<label ${attrs}>${inner}<input type="file" accept="video/*" capture="user" class="hidden" data-pick></label>`);
     return `
       ${childSwitcher()}
-      ${kids ? kidsStage(record) + choose : `<div class="hello"><div class="muted small">${t('practice.whose', { name: esc(st.name) })}</div><h1 class="serif big">${t('practice.title')}</h1></div>
-      <div class="card stack">
+      ${kids ? '' : `<div class="hello"><div class="muted small">${t('practice.whose', { name: esc(st.name) })}</div><h1 class="serif big">${t('practice.title')}</h1></div>`}
+      ${taskPath(state, monthOf(today()), S.settings.tasks_prize)}
+      ${state.open ? `<h3 class="section">${t('task.other')}</h3><div class="row">${record('class="btn ghost grow" style="margin:0"', t('practice.record'))}${choose}</div>` // so nobody records a free dance and waits for the next task
+        : kids ? kidsStage(record) + choose : `<div class="card stack">
         <p>${t('practice.intro')}</p>
         <div class="row">
           ${record('class="btn grow" style="margin:0"', t('practice.record'))}
@@ -583,13 +592,14 @@ const views = {
         </div>
         ${ms.badge ? `<button class="wide" style="margin-top:14px" data-act="share-badge">${t('share.badge')}</button>` : ''}
       </div>
+      ${isNow ? locksOf(st) : ''}
       <h3 class="section">${t('progress.attendance')}</h3>
       <div class="card">${calendar(st, b)}
         <div class="row small muted" style="margin-top:10px;gap:14px"><span><i class="dot p"></i>${t('cal.attended')}</span><span><i class="dot m"></i>${t('cal.missed')}</span><span><i class="dot f"></i>${t('cal.coming')}</span></div>
       </div>
       <h3 class="section">${t('progress.topDancers', { batch: esc(b?.name || t('progress.theBatch')) })}</h3>
       <div class="card" id="board"><div class="muted small">${t('loading')}</div></div>
-      <p class="small faint" style="margin-top:10px">${t('progress.rule', { a: S.settings.points_attendance, v: S.settings.points_video, s: S.settings.points_star })}</p>
+      <p class="small faint" style="margin-top:10px">${t('progress.rule', { a: S.settings.points_attendance, v: S.settings.points_video, s: S.settings.points_star })}${tasksOf(st).any && S.settings.points_tasks ? ' ' + t('task.points', { n: S.settings.tasks_goal, p: S.settings.points_tasks }) : ''}</p>
     `;
   },
 
@@ -689,7 +699,12 @@ function bind() {
     if (play) return playVideo(play);
     const lesson = tg.closest('[data-lesson]')?.dataset.lesson;
     if (lesson) return playLesson(lesson);
+    const task = tg.closest('[data-task]')?.dataset.task;
+    if (task) return openTask(task);
+    const locked = tg.closest('[data-locked]');
+    if (locked) return sayLocked(locked);
     const act = tg.closest('[data-act]')?.dataset.act;
+    if (act === 'task') return openTask(tasksOf(child()).open?.task.id);
     if (act === 'play') return playToday();
     if (act === 'look') { try { localStorage.setItem(LOOK, kidsLook() ? 'classic' : 'kids'); } catch { /* storage blocked */ } S.tab = 'today'; render(); window.scrollTo(0, 0); return; }
     if (act === 'checkin') return checkIn(tg.closest('button'));
@@ -705,7 +720,7 @@ function bind() {
       if (!ms.badge) return;
       const btn = tg.closest('button'); btn.disabled = true;
       try {
-        const { shareBadge } = await import('../lib/badgecard.js?v=202612262305');
+        const { shareBadge } = await import('../lib/badgecard.js?v=202612292247');
         if (await shareBadge({ name: st.name.trim().split(/\s+/)[0], badgeKey: ms.badge.key, month: S.month, videos: ms.videos }) === 'saved') toast(t('share.saved'));
       } catch (err) { toast(err.message); }
       btn.disabled = false;
@@ -793,7 +808,7 @@ async function checkIn(btn) {
     S.attendance.push(row);
     render();
     const n = streak(st.id, b, S.attendance);
-    (await import('../lib/dancer.js?v=202612262305')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
+    (await import('../lib/dancer.js?v=202612292247')).celebrate({ title: t('cel.in'), sub: n > 1 ? t('cel.row', { name: st.name, n }) : t('cel.great', { name: st.name }) });
   } catch (err) {
     btn.disabled = false;
     if (/duplicate|unique/i.test(err.message)) toast(t('toast.already'));
@@ -804,8 +819,8 @@ async function checkIn(btn) {
   }
 }
 
-async function sendVideo(file) {
-  const st = child();
+// `step`: the monthly task this video is for (lib/tasks.js), if any.
+async function sendVideo(file, step = null, st = child()) {
   if (S.videos.filter(v => v.student_id === st.id && today(new Date(v.created_at)) === today()).length >= 10) return toast(t('err.videoLimit')); // the database says no as well
   if (!/^video\//.test(file.type || 'video/')) return toast(t('toast.pickVideo'));
   const secs = await durationOf(file);
@@ -813,7 +828,7 @@ async function sendVideo(file) {
   if (file.size > CONFIG.maxVideoMB * 1048576 && (navigator.deviceMemory || 8) < 4) return toast(t('toast.tooBig', { n: Math.round(file.size / 1048576) }));
   const url = URL.createObjectURL(file);
   const m = modal(`
-    <h2>${t('send.title')}</h2>
+    <h2>${step ? `${t('task.n', { n: step.n })}: ${esc(step.task.title)}` : t('send.title')}</h2>
     <video src="${url}#t=0.1" controls playsinline preload="auto" class="preview"></video>
     <form id="vform" class="stack" style="margin-top:14px">
       <div><label for="v-note">${t('send.what', { name: esc(st.name) })}</label><input id="v-note" name="note" maxlength="140" placeholder="${t('send.placeholder')}"></div>
@@ -838,19 +853,64 @@ async function sendVideo(file) {
       }
       btn.textContent = t('send.saving');
       const before = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
-      const row = await s.insert('videos', { student_id: st.id, storage_path: sentPath, size_bytes: file.size, note: formData(e.target).note, status: 'submitted' });
+      const row = await s.insert('videos', { student_id: st.id, storage_path: sentPath, size_bytes: file.size, note: formData(e.target).note, status: 'submitted', ...(step ? { task_id: step.task.id } : {}) });
       S.videos.push(row);
+      if (step) S.tasks = await s.list('tasks', {}, { order: 'pos', asc: true }).catch(() => S.tasks); // the next one is open now
       const after = monthStats(st.id, monthOf(today()), S.attendance, S.videos, S.settings).badge;
       m.close();
       render();
-      const { celebrate } = await import('../lib/dancer.js?v=202612262305');
-      if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
+      const { celebrate } = await import('../lib/dancer.js?v=202612292247');
+      const now = step && taskState(st, S);
+      if (row.task_full && step) celebrate({ title: t('task.lockOpen'), sub: S.settings.tasks_prize ? t('task.prizeWon', { prize: S.settings.tasks_prize }) : t('cel.soon'), ms: 3800 });
+      else if (step) celebrate({ title: t('task.sent', { n: step.n }), sub: now.open ? t('task.nextOpen', { n: now.open.n }) : t('task.soon'), ms: 2800 });
+      else if (after && after.key !== before?.key) celebrate({ title: t('cel.badge', { badge: badgeName(after) }), sub: t('cel.unlocked', { name: st.name, badge: badgeName(after) }), ms: 3400 });
       else celebrate({ title: t('cel.sent'), sub: t('cel.soon'), ms: 2200 });
     } catch (err) {
       btn.disabled = false; btn.textContent = t('send');
       toast(t('toast.sendFail', { err: signedOut(err) ? t('err.signInAgain') : err.message }));
     }
   };
+}
+
+// ---------- monthly tasks (lib/tasks.js) ----------
+// The other look's Today: the open task, in one line.
+function taskStrip(st) {
+  const { open, goal, steps } = tasksOf(st);
+  return open ? `<button class="tnow card" data-task="${esc(open.task.id)}"><span class="tnow-n">${open.n}</span><span class="grow"><b>${esc(open.task.title)}</b><small>${t('task.of', { n: open.n, total: Math.max(goal, steps.length) })}</small></span><span aria-hidden="true">›</span></button>` : '';
+}
+
+function sayLocked(el) {
+  const { open } = tasksOf(child()), n = Number(el.dataset.locked);
+  el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+  toast(open ? t('task.first', { n, open: open.n }) : t('task.notReady', { n }));
+}
+
+// One task: the coach's clip, then "record" or "choose a video". A task already done shows the coach's answer.
+async function openTask(id) {
+  const st = child(), state = tasksOf(st), step = state.steps.find(x => x.task.id === id);
+  if (!step || document.querySelector('.modal-back')) return;
+  const { task, video } = step, pick = capture => `<input type="file" accept="video/*" ${capture ? 'capture="user"' : ''} class="hidden" data-task-pick>`;
+  const m = modal(`<div class="tsheet">
+    <div class="muted small">${t('task.of', { n: step.n, total: Math.max(state.goal, state.steps.length) })}</div><h2>${esc(task.title)}</h2>
+    ${task.storage_path ? `<div class="tclip" aria-busy="true">${t('loading')}</div>` : task.link ? `<a class="btn wide" href="${esc(task.link)}" target="_blank" rel="noopener">▶ ${t('learn.open')}</a>` : isDemo ? `<div class="sample-clip"><canvas></canvas><span>${t('play.sample')}</span></div>` : ''}
+    ${task.note ? `<p class="pre">${esc(task.note)}</p>` : ''}
+    ${video ? `<div class="card"><div class="row spread"><b>${t('task.sentNote')}</b>${video.status === 'reviewed' ? starsHtml(video.stars) : `<span class="pill warn">${t('practice.waiting')}</span>`}</div>${video.feedback ? `<div class="fb">“${esc(video.feedback)}”</div>` : ''}</div>`
+      : `<div class="stack">${canRecord() ? `<button class="wide" data-task-record>${t('practice.record')}</button>` : `<label class="btn wide" style="margin:0">${t('practice.record')}${pick(true)}</label>`}
+        <label class="btn ghost wide" style="margin:0">${t('practice.choose')}${pick(false)}</label></div>`}
+    <button class="ghost wide" data-close>${t('close')}</button></div>`);
+  m.el.addEventListener('change', e => { const f = e.target.matches('[data-task-pick]') && e.target.files[0]; if (f) { m.close(); sendVideo(f, step, st); } });
+  m.el.querySelector('[data-task-record]')?.addEventListener('click', async () => {
+    m.close();
+    const f = await openRecorder({ title: `${t('task.n', { n: step.n })}: ${task.title}` });
+    if (f) sendVideo(f, step, st);
+  });
+  const c = m.el.querySelector('.sample-clip canvas');
+  if (c) import('../lib/dancer.js?v=202612292247').then(d => d.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (!task.storage_path) return;
+  const url = await s.mediaUrl(task.storage_path, 'lessons').catch(err => (err.message === t('err.offline') ? null : ''));
+  const box = m.el.querySelector('.tclip');
+  if (!box?.isConnected) return;
+  box.outerHTML = url ? `<video src="${esc(url)}" controls autoplay playsinline class="preview"></video>` : `<div class="empty">${t(url === null ? 'err.offline' : 'learn.gone')}</div>`;
 }
 
 // "Learn": the coach's lesson clips for this child's batch (and for every batch).
@@ -905,7 +965,7 @@ async function playVideo(id) {
     ${v.feedback ? `<div class="card" style="margin-top:12px"><div class="row spread"><span class="muted small">${t('play.coach')}</span>${starsHtml(v.stars)}</div><p class="quote serif">“${esc(v.feedback)}”</p></div>` : ''}
     <button class="ghost wide" data-close style="margin-top:14px">${t('close')}</button>`);
   const c = document.querySelector('.modal .sample-clip canvas');
-  if (c) import('../lib/dancer.js?v=202612262305').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
+  if (c) import('../lib/dancer.js?v=202612292247').then(m => m.mountDancer(c, { height: 0.86, base: 0.95 })).catch(() => {});
 }
 
 // Google Play: a parent can delete their account from inside the app.

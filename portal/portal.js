@@ -1,26 +1,27 @@
 // Dawnce coach portal. Pages are chosen by the URL hash (#dashboard, #students …).
-import { store, isDemo } from '../lib/store.js?v=202612262305';
-import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612262305';
-import { DEMO_COACH } from '../lib/demo.js?v=202612262305';
-import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612262305';
-import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612262305';
-import { CONFIG } from '../config.js?v=202612262305';
+import { store, isDemo } from '../lib/store.js?v=202612292247';
+import { authScreen, demoBar, toast, modal, $, formData, SUN } from '../lib/ui.js?v=202612292247';
+import { DEMO_COACH } from '../lib/demo.js?v=202612292247';
+import { feeState, PILL, openReceipt } from '../lib/payfees.js?v=202612292247';
+import { webPushSupported, webPushState, enableWebPush, disableWebPush, startWebPush } from '../lib/webpush.js?v=202612292247';
+import { CONFIG } from '../config.js?v=202612292247';
+import { taskState, tasksFor } from '../lib/tasks.js?v=202612292247';
 import {
   esc, today, monthOf, addDays, daysInMonth, runsOn, classState, isHomeDay, setCheckinOpen, fmtDate, fmtMonth, fmtTime, fmtWhen, fmtDays, DAY_NAMES,
-  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone, weekday } from '../lib/util.js?v=202612262305';
+  monthStats, streak, leaderboard, money, waLink, initials, firstName, BADGES, cleanPhone, weekday } from '../lib/util.js?v=202612292247';
 
 const root = $('#root');
 // Team roles (supabase/roles.sql): the head coach sees everything; a trainer their own
 // batches; the admin (front desk) leads, fees and families.
 const ROLE_PAGES = {
-  trainer: ['dashboard', 'attendance', 'calls', 'videos', 'lessons', 'students', 'rewards', 'announcements'],
+  trainer: ['dashboard', 'attendance', 'calls', 'videos', 'tasks', 'lessons', 'students', 'rewards', 'announcements'],
   admin: ['dashboard', 'students', 'families', 'leads', 'fees', 'rewards', 'announcements'],
 };
 const ROLE_NAME = { coach: 'Head coach', trainer: 'Trainer', admin: 'Admin' };
 const myPages = () => D.role === 'coach' ? PAGES : PAGES.filter(([k]) => ROLE_PAGES[D.role]?.includes(k));
 const can = k => myPages().some(([x]) => x === k);
 const D = {}; // all data
-const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilter: 'submitted', vidShow: 40, q: '', feeQ: '', stBatch: '', stStatus: 'active', feeMonth: monthOf(today()), rewMonth: monthOf(today()), leadFilter: 'open' };
+const UI = { attDate: today(), attBatch: '', regMonth: monthOf(today()), vidFilter: 'submitted', vidShow: 40, q: '', feeQ: '', stBatch: '', stStatus: 'active', feeMonth: monthOf(today()), rewMonth: monthOf(today()), taskMonth: monthOf(today()), taskBatch: '', leadFilter: 'open' };
 let s;
 // Attendance grows by about 3,000 rows a month in a full studio, so the portal loads it from the
 // start of the month 12 months back. An older month is fetched when the coach picks it.
@@ -28,7 +29,7 @@ const monthsBack = n => { const d = new Date(monthOf(today()) + '-01T00:00:00Z')
 let attFrom = monthsBack(12) + '-01';
 
 const PAGES = [
-  ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['calls', 'Calls'], ['videos', 'Videos'], ['lessons', 'Lessons'], ['students', 'Students'],
+  ['dashboard', 'Dashboard'], ['attendance', 'Attendance'], ['calls', 'Calls'], ['videos', 'Videos'], ['tasks', 'Monthly tasks'], ['lessons', 'Lessons'], ['students', 'Students'],
   ['families', 'Families'], ['batches', 'Batches'], ['leads', 'Leads'], ['fees', 'Fees'],
   ['rewards', 'Rewards'], ['announcements', 'Announcements'], ['settings', 'Settings'],
 ];
@@ -128,6 +129,7 @@ const LISTS = {
   leads: () => s.list('leads'),
   fees: () => s.list('fees', {}, { order: 'month' }),
   lessons: () => s.list('lessons'),
+  tasks: () => s.list('tasks', {}, { order: 'pos', asc: true }),
   announcements: () => s.list('announcements'),
   danceDays: () => (can('videos') || can('students') ? s.list('dance_days', {}, { order: 'date', since: ['date', addDays(today(), -62)] }) : Promise.resolve([])),
 };
@@ -136,6 +138,7 @@ const LIVE = {
   fees: ['fees', 'students', 'profiles'],
   attendance: ['attendance'],
   videos: ['videos', 'students'],
+  tasks: ['tasks', 'videos', 'students'],
   leads: ['leads'],
   lessons: ['lessons'],
   rewards: ['attendance', 'videos'],
@@ -144,7 +147,7 @@ const LIVE = {
   announcements: ['announcements'],
 };
 // Lists a role cannot read come back empty (supabase/roles.sql): no need to ask every 30 s.
-const READS = { videos: 'videos', leads: 'leads', fees: 'fees', lessons: 'lessons' };
+const READS = { videos: 'videos', leads: 'leads', fees: 'fees', lessons: 'lessons', tasks: 'tasks' };
 // A coach notification names what changed (tag "lead-…", "claim-…", "online-…", "video-…"):
 // fetch that list too, so the menu badge is right on any page.
 const pushLists = d => [{ lead: 'leads', claim: 'fees', online: 'fees', video: 'videos' }[String(d?.tag || '').split('-')[0]]].filter(k => k && can(k));
@@ -204,6 +207,7 @@ async function loadAll() {
   ]);
   D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => []);
   D.lessons = await s.list('lessons').catch(() => []);
+  D.tasks = await LISTS.tasks().catch(() => []);
   D.danceDays = await LISTS.danceDays().catch(() => []);
   D.batchTrainers = await s.list('batch_trainers', {}, { order: null }).catch(() => []);
   // A trainer works with their own batches only.
@@ -535,6 +539,7 @@ const pages = {
         return `<div class="card vcard stack" data-vid="${v.id}">
           <div class="row spread"><div class="who"><div class="avatar">${esc(initials(st?.name))}</div><div><b>${esc(st?.name || 'Unknown')}</b><small>${fmtWhen(v.created_at)} · ${esc(batchById(st?.batch_id)?.name || '')}</small></div></div>
             <span class="pill ${v.status === 'reviewed' ? 'ok' : 'warn'}">${v.status === 'reviewed' ? 'Reviewed' : 'New'}</span></div>
+          ${v.task_id ? `<div class="small"><b>${taskLabel(v)}</b></div>` : ''}
           ${v.note ? `<div class="muted small">“${esc(v.note)}”</div>` : ''}
           ${D.profiles.find(p => p.id === st?.parent_id)?.media_ok ? '<div class="small"><b>Parent allows sharing this clip in posts</b></div>' : '<div class="small faint">Private: not for posts</div>'}
           <div class="ph" id="ph-${v.id}">${v.storage_path ? `<button class="small" data-load="${v.id}">▶ Play</button>` : isDemo ? `<button class="small" data-sample="${v.id}">▶ Play sample</button>` : '<span class="small">File cleared after review</span>'}</div>
@@ -612,6 +617,36 @@ const pages = {
           <div class="row spread"><span>${b.capacity ? `${n} of ${b.capacity} seats${n >= b.capacity ? ' · <span class="pill warn small">Full</span>' : ''}` : `${n} student${n === 1 ? '' : 's'}`}</span><button class="ghost small" data-edit-batch="${b.id}">Edit</button></div>
         </div>`;
       }).join('') || '<div class="card empty">No batches yet. Add your first class with "+ Add batch": days, time and the class link.</div>'}</div>`;
+  },
+
+  // The month's tasks in order, and where each child is (lib/tasks.js has the rules).
+  tasks() {
+    const m = UI.taskMonth, b = UI.taskBatch = D.batches.some(x => x.id === UI.taskBatch) ? UI.taskBatch : D.role === 'trainer' ? D.batches[0]?.id || '' : '';
+    const list = tasksFor(D.tasks, b, m), goal = Number(D.settings.tasks_goal) || 8;
+    const mine = x => D.role === 'coach' || !!x.batch_id; // a trainer changes the tasks of their own batches only
+    const move = list.every(mine) && list.length > 1;
+    const kids = active().filter(st => !b || st.batch_id === b);
+    const past = m < monthOf(today());
+    return `
+      <div class="page-head"><div><h1>Monthly tasks</h1><div class="muted">The children do them in this order. Sending a video for one opens the next. ${goal} done opens the month's lock${D.settings.points_tasks ? ` and gives ${D.settings.points_tasks} points` : ''}${D.settings.tasks_prize ? `, and the prize: ${esc(D.settings.tasks_prize)}` : ''}.${D.role === 'coach' ? ' Change this in <a href="#settings">Settings</a>.' : ''}</div></div>
+        <div class="tools"><select data-ui="taskBatch" aria-label="Batch">${D.role === 'trainer' ? '' : '<option value="">Tasks for every batch</option>'}${D.batches.map(x => `<option value="${x.id}" ${x.id === b ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+          <input type="month" data-ui="taskMonth" value="${m}" aria-label="Month"><button class="small" data-act="add-task" ${past ? 'disabled title="This month is over"' : ''}>+ Add task</button></div></div>
+      <div class="card stack">
+        <div class="row spread"><h3>${fmtMonth(m)}</h3><span class="pill ${list.length >= goal ? 'ok' : 'warn'}">${list.length} of ${goal} tasks ready</span></div>
+        ${m > monthOf(today()) ? '<div class="small muted">Families see these from the 1st of that month.</div>' : ''}
+        ${list.length ? `<div class="task-list">${list.map((x, i) => `<div class="task-row" data-task-row="${x.id}"><span class="task-n">${i + 1}</span>
+          <div class="grow"><b>${esc(x.title)}</b>${b && !x.batch_id ? ' <span class="pill">Every batch</span>' : ''}${x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}
+            <div class="small">${x.storage_path ? `<button class="link small" data-tplay="${x.id}">▶ Play the clip</button>` : x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(hostOf(x.link))}</a>` : '<span class="faint">No clip yet</span>'}</div></div>
+          <div class="acts">${move ? `<button class="ghost small" data-task-up="${x.id}" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-task-down="${x.id}" aria-label="Move down" ${i < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${mine(x) ? `<button class="ghost small" data-edit-task="${x.id}">Edit</button>` : ''}</div></div>`).join('')}</div>`
+        : '<div class="empty">No tasks for this month yet. Add the first one: a short clip where you explain it or dance it.</div>'}
+      </div>
+      <h2 style="margin-top:22px">Where the children are</h2>
+      <div class="table-wrap"><table class="t"><thead><tr><th>Student</th><th>Done</th><th>Now on</th><th>Last sent</th></tr></thead><tbody>${kids.map(st => {
+        const x = taskState(st, D, m), last = D.videos.filter(v => v.student_id === st.id && v.task_id && monthOf(istDate(v.created_at)) === m).map(v => v.created_at).sort().pop();
+        return `<tr><td><b>${esc(st.name)}</b><div class="small muted">${esc(batchById(st.batch_id)?.name || 'No batch')}</div></td>
+          <td><span class="tdots" role="img" aria-label="${x.done} of ${goal}">${Array.from({ length: Math.max(goal, x.done) }, (_, i) => `<i class="${i < x.done ? 'on' : ''}"></i>`).join('')}</span> <b>${x.done}</b> of ${goal}${x.full ? ' <span class="pill ok">Lock open</span>' : ''}</td>
+          <td>${x.open ? `${x.open.n}. ${esc(x.open.task.title)}` : `<span class="faint">${x.any ? 'All done so far' : 'No tasks'}</span>`}</td><td>${last ? fmtWhen(last) : '<span class="faint">-</span>'}</td></tr>`;
+      }).join('') || `<tr><td colspan="4" class="empty">${D.students.length ? 'No active students in this batch.' : noStudents()}</td></tr>`}</tbody></table></div>`;
   },
 
   lessons() {
@@ -771,6 +806,10 @@ const pages = {
         <h3 style="margin-top:20px">Badges (practice videos in a month)</h3>
         <div class="grid2">${num('badge_silver', 'Silver')}${num('badge_gold', 'Gold')}</div>
         ${num('badge_platinum', 'Platinum')}
+        <h3 style="margin-top:20px">Monthly tasks</h3>
+        <div class="grid2">${num('tasks_goal', 'Tasks a month', 'This many tasks done opens the month\'s lock. 1 to 31.')}${num('points_tasks', 'Extra points for doing them all')}</div>
+        <div><label>Prize for doing them all (optional)</label><input name="tasks_prize" value="${esc(x.tasks_prize || '')}" maxlength="120" placeholder="A Locker Tamizh sticker">
+          <div class="small faint">Families see it next to the lock. You give it yourself.</div></div>
         <h3 style="margin-top:20px">Points</h3>
         <div class="grid2">${num('points_attendance', 'Per class attended')}${num('points_video', 'Per practice video')}</div>
         ${num('points_star', 'Per star from coach')}
@@ -835,30 +874,48 @@ function leadFunnel() {
   </div>`;
 }
 
-// Add or edit a lesson: a video file (uploaded to the "lessons" bucket) or a link.
-function lessonForm(l = {}) {
-  const editing = !!l.id;
+// "Task 3: Toe tap" on a practice video.
+function taskLabel(v) {
+  const x = D.tasks.find(y => y.id === v.task_id), st = studentById(v.student_id);
+  return x ? `Task ${tasksFor(D.tasks, st?.batch_id, x.month).indexOf(x) + 1 || ''}: ${esc(x.title)}` : 'A monthly task (deleted)';
+}
+
+// Up or down in the order the children see. Only the places that change are saved.
+async function moveTask(id, by) {
+  const list = tasksFor(D.tasks, UI.taskBatch, UI.taskMonth), i = list.findIndex(x => x.id === id), j = i + by;
+  if (i < 0 || !list[j]) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  try { for (const [k, x] of list.entries()) if (x.pos !== k + 1) Object.assign(x, await s.update('tasks', x.id, { pos: k + 1 })); } catch (err) { toast('Could not move it: ' + err.message); }
+  render();
+}
+
+// Add or edit a lesson or a monthly task: a video file (uploaded to the "lessons" bucket) or a link.
+function lessonForm(l = {}, task = false) {
+  const editing = !!l.id, table = task ? 'tasks' : 'lessons', word = task ? 'task' : 'lesson';
+  if (task && !editing) l = { batch_id: UI.taskBatch };
   if (!editing && D.role === 'trainer' && !D.batches.length) return toast('No batch yet: the head coach gives you your batches in Settings, Team.');
   let uploaded = null; // [file, path]: a retry after a failed save does not upload the video again
   const m = modal(`<form class="stack" id="lf">
-      <h2>${editing ? 'Edit lesson' : 'Add a lesson'}</h2>
-      <div><label>Title</label><input name="title" required maxlength="120" value="${esc(l.title || '')}" placeholder="Week 3 routine, slow"></div>
+      <h2>${editing ? 'Edit ' + word : task ? `Add task ${tasksFor(D.tasks, UI.taskBatch, UI.taskMonth).length + 1} for ${fmtMonth(UI.taskMonth)}` : 'Add a lesson'}</h2>
+      <div><label>Title</label><input name="title" required maxlength="120" value="${esc(l.title || '')}" placeholder="${task ? 'Toe tap, 8 counts' : 'Week 3 routine, slow'}"></div>
       <div><label>For</label><select name="batch_id">${D.role === 'trainer' ? '' : '<option value="">All batches</option>'}${D.batches.map(b => `<option value="${b.id}" ${l.batch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
       <div><label>Note (optional)</label><textarea name="note" maxlength="1000" placeholder="What to watch for">${esc(l.note || '')}</textarea></div>
-      ${editing ? (l.storage_path ? '<div class="small muted">Video uploaded. To change it, delete this lesson and add a new one.</div>' : `<div><label>Link</label><input name="link" type="url" value="${esc(l.link || '')}"></div>`)
-        : `<div><label>Video file (up to ${CONFIG.maxVideoMB} MB)</label><input name="file" type="file" accept="video/*"></div>
+      ${editing && !task ? (l.storage_path ? '<div class="small muted">Video uploaded. To change it, delete this lesson and add a new one.</div>' : `<div><label>Link</label><input name="link" type="url" value="${esc(l.link || '')}"></div>`)
+        : `${editing && l.storage_path ? '<div class="small muted">A clip is uploaded. Choose a new one only to change it.</div>' : ''}<div><label>Video file (up to ${CONFIG.maxVideoMB} MB)</label><input name="file" type="file" accept="video/*"></div>
       <div class="small muted center">or</div>
-      <div><label>Link (YouTube, Instagram, Google Drive)</label><input name="link" type="url" placeholder="https://youtu.be/…"></div>`}
+      <div><label>Link (YouTube, Instagram, Google Drive)</label><input name="link" type="url" value="${esc(l.link || '')}" placeholder="https://youtu.be/…"></div>`}
       <div class="bar" hidden><i style="width:0"></i></div>
       <div class="err small"></div>
       <div class="row">${editing ? '<button type="button" class="danger" data-del>Delete</button>' : ''}<span class="grow"></span><button type="button" class="ghost" data-close>Cancel</button><button type="submit">Save</button></div>
     </form>`);
   const form = m.el.querySelector('#lf');
   const err = form.querySelector('.err');
+  const dropFile = () => s.removeFile(l.storage_path, 'lessons').catch(() => {}); // a file left behind only uses space
   form.querySelector('[data-del]')?.addEventListener('click', async () => {
-    if (!confirm(`Delete "${l.title}"? Families will not see it any more.`)) return;
-    // The row first: if that fails the lesson still plays. A file left behind only uses space.
-    try { await s.remove('lessons', l.id); await s.removeFile(l.storage_path, 'lessons').catch(() => {}); D.lessons = await s.list('lessons'); m.close(); render(); toast('Lesson deleted'); }
+    const did = task ? new Set(D.videos.filter(v => v.task_id === l.id).map(v => v.student_id)).size : 0;
+    if (!confirm(`Delete "${l.title}"? Families will not see it any more.${did ? ` ${did} ${did === 1 ? 'child' : 'children'} did it already: that still counts for them.` : ''}`)) return;
+    // The row first: if that fails the clip still plays. A trainer may delete a file only while its row is there (roles.sql, tasks.sql).
+    try { if (D.role === 'trainer') await dropFile(); await s.remove(table, l.id); if (D.role !== 'trainer') await dropFile(); D[table] = await LISTS[table](); m.close(); render(); toast(task ? 'Task deleted' : 'Lesson deleted'); }
     catch (e) { err.textContent = 'Could not delete: ' + e.message; }
   });
   form.onsubmit = async e => {
@@ -866,13 +923,13 @@ function lessonForm(l = {}) {
     const file = form.elements.file?.files?.[0];
     const link = (form.elements.link?.value || '').trim();
     const row = { title: form.elements.title.value.trim(), note: form.elements.note.value.trim() || null, batch_id: form.elements.batch_id.value || null };
-    if (!row.title) return (err.textContent = 'Give the lesson a title.');
-    if (!editing && !file && !link) return (err.textContent = 'Choose a video file or paste a link.');
+    if (!row.title) return (err.textContent = `Give the ${word} a title.`);
+    if (task ? !file && !link && !l.storage_path : !editing && !file && !link) return (err.textContent = 'Choose a video file or paste a link.');
     if (link && !/^https:\/\//.test(link)) return (err.textContent = 'The link must start with https://');
     if (file && file.size > CONFIG.maxVideoMB * 1048576) return (err.textContent = `This video is ${Math.round(file.size / 1048576)} MB. The limit is ${CONFIG.maxVideoMB} MB: trim it, or upload it to YouTube (unlisted) and paste the link.`);
     const btn = form.querySelector('[type=submit]'); btn.disabled = true; err.textContent = '';
     try {
-      if (editing) await s.update('lessons', l.id, { ...row, ...(l.storage_path ? {} : { link: link || l.link }) });
+      if (editing && !task) await s.update('lessons', l.id, { ...row, ...(l.storage_path ? {} : { link: link || l.link }) });
       else {
         if (file) {
           if (uploaded?.[0] !== file) {
@@ -881,11 +938,20 @@ function lessonForm(l = {}) {
             uploaded = [file, await s.upload(file, `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`, p => { bar.firstElementChild.style.width = Math.round(p * 100) + '%'; }, 'lessons')];
           }
           row.storage_path = uploaded[1];
-        } else row.link = link;
-        await s.insert('lessons', row);
+          if (editing) row.link = null;
+        } else if (link) { row.link = link; if (editing) row.storage_path = null; }
+        if (editing) {
+          const newClip = l.storage_path && 'storage_path' in row;
+          if (newClip && D.role === 'trainer') await dropFile();
+          await s.update('tasks', l.id, row);
+          if (newClip && D.role !== 'trainer') await dropFile();
+        } else if (task) {
+          const last = Math.max(0, ...D.tasks.filter(x => x.month === UI.taskMonth && (!row.batch_id || !x.batch_id || x.batch_id === row.batch_id)).map(x => x.pos));
+          await s.insert('tasks', { ...row, month: UI.taskMonth, pos: last + 1 });
+        } else await s.insert('lessons', row);
       }
-      D.lessons = await s.list('lessons');
-      m.close(); render(); toast(editing ? 'Lesson saved' : 'Lesson added: families see it in Practice, under Learn');
+      D[table] = await LISTS[table]();
+      m.close(); render(); toast(task ? (editing ? 'Task saved' : 'Task added') : editing ? 'Lesson saved' : 'Lesson added: families see it in Practice, under Learn');
     } catch (e2) { btn.disabled = false; err.textContent = 'Could not save: ' + e2.message; }
   };
 }
@@ -1003,7 +1069,7 @@ function refreshCalls() {
 }
 
 async function startCall(m) {
-  const { openCall } = await import('../lib/call.js?v=202612262305');
+  const { openCall } = await import('../lib/call.js?v=202612292247');
   await openCall({ meeting: m, store: s, role: 'coach', keep: D.role === 'coach' ? { href: teraUrl('Dawnce classes'), label: 'Put it in TeraBox' } : null });
   D.recAnswers = await s.list('recording_consents', {}, { asc: true }).catch(() => D.recAnswers);
   await refreshCalls();
@@ -1330,7 +1396,7 @@ async function onClick(e) {
   if (dv) {
     // Coach only (the database refuses others): the file first, then the row with its stars and feedback.
     const v = D.videos.find(x => x.id === dv);
-    if (!v || !confirm(`Delete this practice video of ${studentById(v.student_id)?.name || 'this child'}? Its stars and feedback go too.`)) return;
+    if (!v || !confirm(`Delete this practice video of ${studentById(v.student_id)?.name || 'this child'}? Its stars and feedback go too.${v.task_id ? ' The task it was for opens again, so the child can send a new one.' : ''}`)) return;
     try { await s.removeFile(v.storage_path); await s.remove('videos', v.id); } catch (err) { return toast('Could not delete: ' + err.message); }
     D.videos = D.videos.filter(x => x.id !== v.id);
     toast('Video deleted');
@@ -1341,7 +1407,7 @@ async function onClick(e) {
     const box = $('#ph-' + sample);
     box.outerHTML = `<div class="sample-clip" id="sc-${sample}"><canvas></canvas><span>Sample clip · demo</span></div>`;
     const c = $('#sc-' + sample + ' canvas');
-    if (c) (await import('../lib/dancer.js?v=202612262305')).mountDancer(c, { height: 0.86, base: 0.95 });
+    if (c) (await import('../lib/dancer.js?v=202612292247')).mountDancer(c, { height: 0.86, base: 0.95 });
     return;
   }
   const load = d('data-load');
@@ -1431,6 +1497,17 @@ async function onClick(e) {
     f.scrollIntoView({ block: 'center' }); f.email.focus();
     return;
   }
+  if (act === 'add-task') return lessonForm({}, true);
+  const et = d('data-edit-task');
+  if (et) return lessonForm(D.tasks.find(x => x.id === et), true);
+  const up = d('data-task-up'), down = d('data-task-down');
+  if (up || down) return moveTask(up || down, up ? -1 : 1);
+  const tp = d('data-tplay');
+  if (tp) {
+    const x = D.tasks.find(y => y.id === tp), url = await s.mediaUrl(x.storage_path, 'lessons').catch(() => '');
+    modal(`<h2>${esc(x.title)}</h2>${url ? `<video src="${esc(url)}" controls autoplay playsinline style="width:100%;max-height:60vh;background:var(--ink);border-radius:12px"></video>` : '<div class="empty">Video file not found</div>'}<button class="ghost" data-close style="margin-top:12px">Close</button>`);
+    return;
+  }
   if (act === 'add-lesson') return lessonForm();
   const el = d('data-edit-lesson');
   if (el) return lessonForm(D.lessons.find(x => x.id === el));
@@ -1499,7 +1576,7 @@ async function onChange(e) {
   const key = t.dataset.ui;
   if (key) {
     if (t.type === 'search') return; // filtered while typing (findRows)
-    if (!t.value && /^(attDate|regMonth|feeMonth|rewMonth)$/.test(key)) return render(); // a cleared picker keeps its date
+    if (!t.value && /^(attDate|regMonth|feeMonth|rewMonth|taskMonth)$/.test(key)) return render(); // a cleared picker keeps its date
     UI[key] = t.value;
     if (key === 'attDate' && t.value) UI.regMonth = monthOf(t.value);
     if (key === 'regMonth' && t.value) UI.attDate = t.value === monthOf(today()) ? today() : `${t.value}-01`;
@@ -1561,6 +1638,7 @@ root.addEventListener('submit', async e => {
     const empty = [...e.target.querySelectorAll('[data-num]')].find(el => el.value === '');
     if (empty) { empty.focus(); return toast('Fill in every number (0 is fine).'); }
     if (f.fee_due_day < 1 || f.fee_due_day > 28) return toast('The due day must be from 1 to 28.');
+    if (!(f.tasks_goal >= 1 && f.tasks_goal <= 31)) return toast('Tasks a month must be from 1 to 31.');
     if (!(f.badge_silver <= f.badge_gold && f.badge_gold <= f.badge_platinum)) return toast('Badges go up: Silver, then Gold, then Platinum.');
     if (f.coach_whatsapp) {
       const p = cleanPhone(f.coach_whatsapp);
